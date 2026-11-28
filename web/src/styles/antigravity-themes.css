@@ -1,0 +1,311 @@
+/* ------------------------------------------------------------------
+ * Antigravity Theme Pack & Root Token Synchronization
+ * Scoped to BOTH :root[data-theme="..."] (for portals, modals, lock screen)
+ * and .baby-grok-bot[data-theme="..."] (for embedded shells).
+ * ------------------------------------------------------------------ */
+
+:root,
+:root[data-theme="cursor-light"],
+.baby-grok-bot[data-theme="cursor-light"] {
+  --lightningcss-light: initial;
+  --lightningcss-dark: ;
+  color-scheme: light;
+  --grok-bot-text-primary: #0a0a0a;
+  --grok-bot-text-secondary: #0000008c;
+  --grok-bot-text-tertiary: #00000066;
+  --grok-bot-text-accent: #0a84ff;
+  --grok-bot-text-danger: #c0362c;
+  --grok-bot-text-success: #1f8a65;
+  --grok-bot-text-warning: #b26a00;
+  --grok-bot-bg-editor: #fcfcfc;
+  --grok-bot-bg-chrome: #f6f6f7;
+  --grok-bot-bg-elevated: #fcfcfc;
+  --grok-bot-bg-card: #0000000a;
+  --grok-bot-bg-tertiary: #0000000d;
+  --grok-bot-bg-active: #00000014;
+  --grok-bot-bg-hover: #0000000a;
+  --grok-bot-border-default: #0000001a;
+  --grok-bot-fill-emphasis: #111110;
+  --grok-bot-fill-secondary: #1010000a;
+  --grok-bot-fill-accent: #006ceb;
+  --grok-bot-bubble-user: #111110;
+  --grok-bot-bubble-user-ink: #ffffff;
+  --grok-bot-bubble-agent: #1010000a;
+  --grok-bot-sidebar-tint: #fbfbfb80;
+  --grok-bot-sidebar-text-primary: #141414;
+  --grok-bot-sidebar-text-secondary: #14141499;
+  --grok-bot-sidebar-text-tertiary: #1414146b;
+  --grok-bot-sidebar-separator: #14141426;
+  --grok-bot-sidebar-hover: #0a0a0a0a;
+  --grok-bot-sidebar-selected: #0a0a0a10;
+  --grok-bot-shared-substrate: #fcfcfca6;
+  --grok-bot-chat-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 86%, transparent);
+  --grok-bot-raised-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 78%, transparent);
+  --grok-bot-agent-title-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 78%, transparent);
+  --cursor-text-primary: var(--grok-bot-text-primary);
+  --cursor-text-secondary: var(--grok-bot-text-secondary);
+  --cursor-text-tertiary: var(--grok-bot-text-tertiary);
+  --cursor-text-accent: var(--grok-bot-text-accent);
+  --cursor-bg-editor: var(--grok-bot-bg-editor);
+  --cursor-bg-chrome: var(--grok-bot-bg-chrome);
+  --cursor-bg-elevated: var(--grok-bot-bg-elevated);
+  --cursor-bg-card: var(--grok-bot-bg-card);
+  --cursor-bg-tertiary: var(--grok-bot-bg-tertiary);
+  --cursor-bg-active: var(--grok-bot-bg-active);
+  --cursor-bg-hover: var(--grok-bot-bg-hover);
+  --cursor-bg-input: var(--grok-bot-bg-elevated);
+}
+
+/* Antigravity Dark (Onyx) — Google Antigravity flagship slate dark */
+:root[data-theme="antigravity-onyx"],
+.baby-grok-bot[data-theme="antigravity-onyx"] {
+  --lightningcss-light: ;
+  --lightningcss-dark: initial;
+  color-scheme: dark;
+  --grok-bot-text-primary: #eceff4;
+  --grok-bot-text-secondary: #b8c0ce;
+  --grok-bot-text-tertiary: #8c95a6;
+  --grok-bot-text-accent: #8ab4f8;
+  --grok-bot-text-danger: #f28b82;
+  --grok-bot-text-success: #5fd3a4;
+  --grok-bot-text-warning: #f6bd60;
+  --grok-bot-bg-editor: #121317;
+  --grok-bot-bg-chrome: #0d0e12;
+  --grok-bot-bg-elevated: #1b1d24;
+  --grok-bot-bg-card: #ffffff0f;
+  --grok-bot-bg-tertiary: #232630;
+  --grok-bot-bg-active: #ffffff1f;
+  --grok-bot-bg-hover: #ffffff10;
+  --grok-bot-border-default: #ffffff1f;
+  --grok-bot-fill-emphasis: #eef2f8;
+  --grok-bot-fill-secondary: #ffffff12;
+  --grok-bot-fill-accent: #537fc4;
+  --grok-bot-bubble-user: #e6ebf4;
+  --grok-bot-bubble-user-ink: #101218;
+  --grok-bot-bubble-agent: #1d2028;
+  --grok-bot-shared-substrate: #121317b8;
+  --grok-bot-raised-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 82%, transparent);
+  --grok-bot-agent-title-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 82%, transparent);
+  --grok-bot-agent-title-backdrop-filter: blur(28px) saturate(150%);
+  --grok-bot-sidebar-tint: #0d0e12b8;
+  --grok-bot-chat-fill: color-mix(in srgb, var(--grok-bot-bg-editor) 92%, transparent);
+  --grok-bot-sidebar-text-primary: #eceff4;
+  --grok-bot-sidebar-text-secondary: #a8b1c2;
+  --grok-bot-sidebar-text-tertiary: #848e9f;
+  --grok-bot-sidebar-separator: #ffffff1a;
+  --grok-bot-sidebar-hover: #ffffff0e;
+  --grok-bot-sidebar-selected: #ffffff17;
+  --cursor-text-primary: var(--grok-bot-text-primary);
+  --cursor-text-secondary: var(--grok-bot-text-secondary);
+  --cursor-text-tertiary: var(--grok-bot-text-tertiary);
+  --cursor-text-accent: var(--grok-bot-text-accent);
+  --cursor-bg-editor: var(--grok-bot-bg-editor);
+  --cursor-bg-chrome: var(--grok-bot-bg-chrome);
+  --cursor-bg-elevated: var(--grok-bot-bg-elevated);
+  --cursor-bg-card: var(--grok-bot-bg-card);
+  --cursor-bg-tertiary: var(--grok-bot-bg-tertiary);
+  --cursor-bg-active: var(--grok-bot-bg-active);
+  --cursor-bg-hover: var(--grok-bot-bg-hover);
+  --cursor-bg-input: var(--grok-bot-bg-elevated);
+}
+
+/* Antigravity Midnight — deep OLED black high contrast */
+:root[data-theme="antigravity-midnight"],
+.baby-grok-bot[data-theme="antigravity-midnight"] {
+  --lightningcss-light: ;
+  --lightningcss-dark: initial;
+  color-scheme: dark;
+  --grok-bot-text-primary: #f3f5fa;
+  --grok-bot-text-secondary: #b7bfce;
+  --grok-bot-text-tertiary: #8b94a5;
+  --grok-bot-text-accent: #7aa2f7;
+  --grok-bot-text-danger: #ff6b6b;
+  --grok-bot-text-success: #4cd4a9;
+  --grok-bot-text-warning: #f7b955;
+  --grok-bot-bg-editor: #07080d;
+  --grok-bot-bg-chrome: #040509;
+  --grok-bot-bg-elevated: #11131c;
+  --grok-bot-bg-card: #ffffff0d;
+  --grok-bot-bg-tertiary: #171a26;
+  --grok-bot-bg-active: #ffffff21;
+  --grok-bot-bg-hover: #ffffff10;
+  --grok-bot-border-default: #ffffff24;
+  --grok-bot-fill-emphasis: #f3f5fa;
+  --grok-bot-fill-secondary: #ffffff12;
+  --grok-bot-fill-accent: #6894f5;
+  --grok-bot-bubble-user: #edf1f9;
+  --grok-bot-bubble-user-ink: #07080d;
+  --grok-bot-bubble-agent: #141722;
+  --grok-bot-shared-substrate: #07080dc4;
+  --grok-bot-raised-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 84%, transparent);
+  --grok-bot-agent-title-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 84%, transparent);
+  --grok-bot-agent-title-backdrop-filter: blur(28px) saturate(150%);
+  --grok-bot-sidebar-tint: #040509c8;
+  --grok-bot-chat-fill: color-mix(in srgb, var(--grok-bot-bg-editor) 94%, transparent);
+  --grok-bot-sidebar-text-primary: #f3f5fa;
+  --grok-bot-sidebar-text-secondary: #a6afc0;
+  --grok-bot-sidebar-text-tertiary: #848d9e;
+  --grok-bot-sidebar-separator: #ffffff1f;
+  --grok-bot-sidebar-hover: #ffffff0e;
+  --grok-bot-sidebar-selected: #ffffff18;
+  --cursor-text-primary: var(--grok-bot-text-primary);
+  --cursor-text-secondary: var(--grok-bot-text-secondary);
+  --cursor-text-tertiary: var(--grok-bot-text-tertiary);
+  --cursor-text-accent: var(--grok-bot-text-accent);
+  --cursor-bg-editor: var(--grok-bot-bg-editor);
+  --cursor-bg-chrome: var(--grok-bot-bg-chrome);
+  --cursor-bg-elevated: var(--grok-bot-bg-elevated);
+  --cursor-bg-card: var(--grok-bot-bg-card);
+  --cursor-bg-tertiary: var(--grok-bot-bg-tertiary);
+  --cursor-bg-active: var(--grok-bot-bg-active);
+  --cursor-bg-hover: var(--grok-bot-bg-hover);
+  --cursor-bg-input: var(--grok-bot-bg-elevated);
+}
+
+/* Tokyo Night — Antigravity indigo night sky palette */
+:root[data-theme="antigravity-tokyo-night"],
+.baby-grok-bot[data-theme="antigravity-tokyo-night"] {
+  --lightningcss-light: ;
+  --lightningcss-dark: initial;
+  color-scheme: dark;
+  --grok-bot-text-primary: #c0caf5;
+  --grok-bot-text-secondary: #a9b1d6;
+  --grok-bot-text-tertiary: #7a83ad;
+  --grok-bot-text-accent: #7aa2f7;
+  --grok-bot-text-danger: #f7768e;
+  --grok-bot-text-success: #73daca;
+  --grok-bot-text-warning: #e0af68;
+  --grok-bot-bg-editor: #1a1b26;
+  --grok-bot-bg-chrome: #16161e;
+  --grok-bot-bg-elevated: #24283b;
+  --grok-bot-bg-card: #7aa2f714;
+  --grok-bot-bg-tertiary: #292e42;
+  --grok-bot-bg-active: #7aa2f729;
+  --grok-bot-bg-hover: #7aa2f714;
+  --grok-bot-border-default: #414868;
+  --grok-bot-fill-emphasis: #c0caf5;
+  --grok-bot-fill-secondary: #7aa2f714;
+  --grok-bot-fill-accent: #7aa2f7;
+  --grok-bot-bubble-user: #c0caf5;
+  --grok-bot-bubble-user-ink: #15161e;
+  --grok-bot-bubble-agent: #24283b;
+  --grok-bot-shared-substrate: #1a1b26c4;
+  --grok-bot-raised-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 84%, transparent);
+  --grok-bot-agent-title-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 84%, transparent);
+  --grok-bot-agent-title-backdrop-filter: blur(28px) saturate(150%);
+  --grok-bot-sidebar-tint: #16161ec2;
+  --grok-bot-chat-fill: color-mix(in srgb, var(--grok-bot-bg-editor) 92%, transparent);
+  --grok-bot-sidebar-text-primary: #c0caf5;
+  --grok-bot-sidebar-text-secondary: #9aa5ce;
+  --grok-bot-sidebar-text-tertiary: #7882aa;
+  --grok-bot-sidebar-separator: #3b4261;
+  --grok-bot-sidebar-hover: #7aa2f714;
+  --grok-bot-sidebar-selected: #7aa2f724;
+  --cursor-text-primary: var(--grok-bot-text-primary);
+  --cursor-text-secondary: var(--grok-bot-text-secondary);
+  --cursor-text-tertiary: var(--grok-bot-text-tertiary);
+  --cursor-text-accent: var(--grok-bot-text-accent);
+  --cursor-bg-editor: var(--grok-bot-bg-editor);
+  --cursor-bg-chrome: var(--grok-bot-bg-chrome);
+  --cursor-bg-elevated: var(--grok-bot-bg-elevated);
+  --cursor-bg-card: var(--grok-bot-bg-card);
+  --cursor-bg-tertiary: var(--grok-bot-bg-tertiary);
+  --cursor-bg-active: var(--grok-bot-bg-active);
+  --cursor-bg-hover: var(--grok-bot-bg-hover);
+  --cursor-bg-input: var(--grok-bot-bg-elevated);
+}
+
+/* Classic Charcoal — root mirror for portals/modals */
+:root[data-theme="cursor-dark"],
+.baby-grok-bot[data-theme="cursor-dark"] {
+  --lightningcss-light: ;
+  --lightningcss-dark: initial;
+  color-scheme: dark;
+  --grok-bot-text-primary: #f2f2f2;
+  --grok-bot-text-secondary: #ffffffa8;
+  --grok-bot-text-tertiary: #ffffff8c;
+  --grok-bot-text-accent: #64b5ff;
+  --grok-bot-text-danger: #ff6b5e;
+  --grok-bot-text-success: #4cc79b;
+  --grok-bot-text-warning: #e8a33d;
+  --grok-bot-bg-editor: #1c1c1c;
+  --grok-bot-bg-chrome: #141414;
+  --grok-bot-bg-elevated: #262626;
+  --grok-bot-bg-card: #ffffff0f;
+  --grok-bot-bg-tertiary: #2a2a2a;
+  --grok-bot-bg-active: #ffffff1f;
+  --grok-bot-bg-hover: #ffffff0f;
+  --grok-bot-border-default: #ffffff24;
+  --grok-bot-fill-emphasis: #f0f0f0;
+  --grok-bot-fill-secondary: #ffffff0f;
+  --grok-bot-fill-accent: #64b5ff;
+  --grok-bot-bubble-user: #ecece8;
+  --grok-bot-bubble-user-ink: #141414;
+  --grok-bot-bubble-agent: #262626;
+  --grok-bot-shared-substrate: #1c1c1a9e;
+  --grok-bot-raised-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 80%, transparent);
+  --grok-bot-agent-title-fill: color-mix(in srgb, var(--grok-bot-bg-elevated) 76%, transparent);
+  --grok-bot-agent-title-backdrop-filter: blur(28px) saturate(150%);
+  --grok-bot-sidebar-tint: #14141499;
+  --grok-bot-chat-fill: color-mix(in srgb, var(--grok-bot-bg-editor) 90%, transparent);
+  --grok-bot-sidebar-text-primary: #ffffffeb;
+  --grok-bot-sidebar-text-secondary: #ffffffa3;
+  --grok-bot-sidebar-text-tertiary: #ffffff8a;
+  --grok-bot-sidebar-separator: #ffffff1f;
+  --grok-bot-sidebar-hover: #ffffff0d;
+  --grok-bot-sidebar-selected: #ffffff17;
+  --cursor-text-primary: var(--grok-bot-text-primary);
+  --cursor-text-secondary: var(--grok-bot-text-secondary);
+  --cursor-text-tertiary: var(--grok-bot-text-tertiary);
+  --cursor-text-accent: var(--grok-bot-text-accent);
+  --cursor-bg-editor: var(--grok-bot-bg-editor);
+  --cursor-bg-chrome: var(--grok-bot-bg-chrome);
+  --cursor-bg-elevated: var(--grok-bot-bg-elevated);
+  --cursor-bg-card: var(--grok-bot-bg-card);
+  --cursor-bg-tertiary: var(--grok-bot-bg-tertiary);
+  --cursor-bg-active: var(--grok-bot-bg-active);
+  --cursor-bg-hover: var(--grok-bot-bg-hover);
+  --cursor-bg-input: var(--grok-bot-bg-elevated);
+}
+
+/* Appearance theme swatch picker */
+.baby-grok-bot-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.baby-grok-bot-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 0.5px solid var(--grok-bot-border-default);
+  background: var(--cursor-bg-card);
+  color: var(--cursor-text-primary);
+  text-align: left;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.baby-grok-bot-theme-card:hover {
+  background: var(--cursor-bg-hover);
+}
+
+.baby-grok-bot-theme-card[data-selected="true"] {
+  border-color: var(--grok-bot-fill-accent);
+  background: color-mix(in srgb, var(--grok-bot-fill-accent) 12%, var(--cursor-bg-card));
+}
+
+.baby-grok-bot-theme-card__swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.baby-grok-bot-theme-card__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 0.5px solid color-mix(in srgb, currentColor 25%, transparent);
+}

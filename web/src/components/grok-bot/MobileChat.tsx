@@ -7,7 +7,8 @@ import {
   useGrokBotSlots,
   useGrokBotStore,
 } from "../../lib/grok-bot/store";
-import { AgentAvatar } from "./AgentAvatar";
+import { useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
+import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 import { GrokBotTranscript } from "./GrokBotTranscript";
 import { MobileComposer } from "./MobileComposer";
 
@@ -27,6 +28,9 @@ export function MobileChat({
   const state = useGrokBotStore();
   const actions = useGrokBotActions();
   const slots = useGrokBotSlots();
+  const { playback } = useRobotSpeech();
+  const isSpeaking =
+    playback.status === "speaking" && playback.speakingAgentId === agent.id;
   const ChatHeaderSlot = slots.chatHeader;
   const ComposerSlot = slots.composer;
   const displayTitle = agent.conversationTitle ?? agent.name;
@@ -57,26 +61,13 @@ export function MobileChat({
             onClick={onBack}
             type="button"
           >
-            <svg
-              aria-hidden="true"
-              fill="none"
-              height="15"
-              viewBox="0 0 16 16"
-              width="15"
-            >
-              <path
-                d="m9.75 3.25-4.5 4.75 4.5 4.75"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.5"
-              />
-            </svg>
+            <GrokBotIcon name="chevron-left" size={16} />
           </button>
 
           <div className="baby-grok-bot-agent-title-pill flex h-8 min-w-0 items-center gap-2 rounded-full border-[0.5px] border-[var(--grok-bot-border-default)] pr-3 pl-1 shadow-sm backdrop-blur-xl">
             <AgentAvatar
               agent={agent}
+              avatarState={isSpeaking ? "speaking" : undefined}
               size={22}
               unread={false}
               working={agent.isRunning || agent.isComposingMessage}
@@ -99,21 +90,7 @@ export function MobileChat({
               onClick={() => actions.openSettings(agent.botId ?? agent.id)}
               type="button"
             >
-              <svg
-                aria-hidden="true"
-                fill="none"
-                height="15"
-                viewBox="0 0 16 16"
-                width="15"
-              >
-                <path
-                  d="M6.8 2.2h2.4l.4 1.5c.3.1.6.2.9.4l1.3-.8 1.7 1.7-.8 1.3c.2.3.3.6.4.9l1.5.4v2.4l-1.5.4c-.1.3-.2.6-.4.9l.8 1.3-1.7 1.7-1.3-.8c-.3.2-.6.3-.9.4l-.4 1.5H6.8l-.4-1.5c-.3-.1-.6-.2-.9-.4l-1.3.8-1.7-1.7.8-1.3c-.2-.3-.3-.6-.4-.9l-1.5-.4V6.8l1.5-.4c.1-.3.2-.6.4-.9l-.8-1.3 1.7-1.7 1.3.8c.3-.2.6-.3.9-.4l.4-1.5Z"
-                  stroke="currentColor"
-                  strokeLinejoin="round"
-                  strokeWidth="1.2"
-                />
-                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.2" />
-              </svg>
+              <GrokBotIcon name="gear" size={16} />
             </button>
           )}
         </header>

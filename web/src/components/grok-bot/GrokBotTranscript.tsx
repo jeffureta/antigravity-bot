@@ -16,6 +16,7 @@ import type {
   TranscriptThinkingEntry,
 } from "../../lib/grok-bot/types";
 import { GrokBotMark } from "../GrokBotMark";
+import { robotSpeechEngine, useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
 import { GrokBotMarkdownContent } from "./MarkdownMessage";
 import {
   getAttachmentDetail,
@@ -139,8 +140,11 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
   const actions = useGrokBotActions();
   const agent = useActiveAgent();
   const { state } = useGrokBotStore();
+  const { playback } = useRobotSpeech();
   const [copied, setCopied] = useState(false);
   const text = entryMenuText(entry);
+  const isSpeaking =
+    playback.status !== "idle" && playback.speakingEntryId === entry.id;
   const menuOpen =
     state.contextMenu?.target.kind === "message" &&
     state.contextMenu.target.agentId === agent?.id &&
@@ -160,6 +164,19 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
       .catch(() => undefined);
   };
 
+  const toggleSpeak = () => {
+    if (!text) return;
+    if (isSpeaking) {
+      robotSpeechEngine.stop();
+    } else {
+      void robotSpeechEngine.speak({
+        entryId: entry.id,
+        agentId: agent?.id ?? "assistant",
+        text,
+      });
+    }
+  };
+
   return (
     <div
       className="baby-grok-bot-message-actions"
@@ -167,41 +184,25 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
       role="toolbar"
     >
       <button
+        aria-label={isSpeaking ? "Stop reading" : "Read aloud"}
+        aria-pressed={isSpeaking}
+        className="baby-grok-bot-message-action baby-grok-bot-message-action--speak"
+        data-speaking={isSpeaking || undefined}
+        onClick={toggleSpeak}
+        title={isSpeaking ? "Stop reading" : "Read aloud (Robot voice)"}
+        type="button"
+      >
+        <GrokBotIcon name={isSpeaking ? "square" : "volume-2"} size={12} />
+        <span>{isSpeaking ? "Stop" : "Speak"}</span>
+      </button>
+      <button
         aria-label={copied ? "Copied" : "Copy message"}
         className="baby-grok-bot-message-action"
         data-copied={copied || undefined}
         onClick={copy}
         type="button"
       >
-        <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
-          {copied ? (
-            <path
-              d="m3.5 8.25 2.5 2.5 6-6"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="1.4"
-            />
-          ) : (
-            <>
-              <rect
-                height="8"
-                rx="1.5"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                width="8"
-                x="3.5"
-                y="4.5"
-              />
-              <path
-                d="M6 4.5V3.25A1.25 1.25 0 0 1 7.25 2h5A1.25 1.25 0 0 1 13.5 3.25v5A1.25 1.25 0 0 1 12.25 9.5H11.5"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="1.2"
-              />
-            </>
-          )}
-        </svg>
+        <GrokBotIcon name={copied ? "check" : "copy"} size={12} />
         <span>{copied ? "Copied" : "Copy"}</span>
       </button>
       <button
@@ -222,11 +223,7 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
         }}
         type="button"
       >
-        <svg aria-hidden="true" fill="currentColor" viewBox="0 0 16 16">
-          <circle cx="3" cy="8" r="1" />
-          <circle cx="8" cy="8" r="1" />
-          <circle cx="13" cy="8" r="1" />
-        </svg>
+        <GrokBotIcon name="more-horizontal" size={13} />
       </button>
     </div>
   );

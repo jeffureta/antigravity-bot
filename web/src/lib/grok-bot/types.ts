@@ -32,9 +32,22 @@ export type GrokBotIconName =
   | "image"
   | "link"
   | "chevron-left"
+  | "chevron-right"
   | "git-branch"
   | "plus-minus"
-  | "arrow-right-up";
+  | "arrow-right-up"
+  | "pin"
+  | "panel-left-open"
+  | "panel-left-close"
+  | "smartphone"
+  | "volume-2"
+  | "volume-x"
+  | "square"
+  | "sun"
+  | "moon"
+  | "copy"
+  | "more-horizontal"
+  | "maximize-2";
 
 export type GrokBotAttachmentKind = "photo" | "link" | "memory" | "screen";
 
@@ -714,6 +727,7 @@ export interface DesktopWindowContent {
 
 export const GROUP_MIN_MEMBERS = 1;
 export const GROUP_MAX_MEMBERS = 6;
+export const SIDEBAR_COLLAPSED_WIDTH = 72;
 export const SIDEBAR_MIN_WIDTH = 218;
 export const SIDEBAR_MAX_WIDTH = 400;
 export const SIDEBAR_COLLAPSE_AT_WIDTH = 218;

@@ -151,3 +151,23 @@ export interface PairingInfoResponse {
   bootstrapToken: string;
   endpoints: LanEndpoints;
 }
+
+export type RobotVoicePreset = "zarvox" | "trinoids" | "fred" | "cyber-dsp";
+
+export interface TtsVoiceOption {
+  id: RobotVoicePreset;
+  label: string;
+  description: string;
+  macVoice: string;
+}
+
+export interface TtsRequestPayload {
+  text: string;
+  voice?: RobotVoicePreset;
+  rate?: number;
+}
+
+export interface TtsVoicesResponse {
+  supported: boolean;
+  presets: TtsVoiceOption[];
+}

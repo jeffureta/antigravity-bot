@@ -7,12 +7,14 @@ import type {
 } from "react";
 import { FEATURES } from "../../config/featureFlags";
 import { useGrokBotSlots, useGrokBotStore } from "../../lib/grok-bot/store";
+import { useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
 import {
   openAgentContextMenu,
   openAgentContextMenuFromKeyboard,
 } from "./ContextMenu";
 import {
   SIDEBAR_COLLAPSE_AT_WIDTH,
+  SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_EXPAND_AT_WIDTH,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
@@ -20,7 +22,6 @@ import {
 import type { GrokBotAgent } from "../../lib/grok-bot/types";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 
-const COLLAPSED_WIDTH = 84;
 const RESIZE_STEP = 16;
 
 const cn = (...values: Array<string | false | null | undefined>) =>
@@ -98,6 +99,7 @@ function AgentRow({
   active,
   entered,
   collapsed,
+  isSpeaking,
   onOpen,
   onContextMenu,
   onKeyDown,
@@ -106,6 +108,7 @@ function AgentRow({
   active: boolean;
   entered: boolean;
   collapsed: boolean;
+  isSpeaking: boolean;
   onOpen: () => void;
   onContextMenu: MouseEventHandler<HTMLButtonElement>;
   onKeyDown: KeyboardEventHandler<HTMLButtonElement>;
@@ -141,15 +144,23 @@ function AgentRow({
       <span className="baby-grok-bot-agent-row__avatar">
         <AgentAvatar
           agent={agent}
+          avatarState={isSpeaking ? "speaking" : undefined}
           size={collapsed ? 38 : 36}
           working={working}
         />
       </span>
       <span className="baby-grok-bot-agent-row__body min-w-0 flex-1 text-left">
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-1.5">
           <span className="min-w-0 flex-1 truncate text-[14px] leading-5 tracking-[-0.15px] text-[color:var(--grok-bot-sidebar-text-primary)]">
             {displayTitle}
           </span>
+          {agent.isPinned ? (
+            <GrokBotIcon
+              className="shrink-0 text-[color:var(--grok-bot-sidebar-text-tertiary)]"
+              name="pin"
+              size={11}
+            />
+          ) : null}
           {agent.isGroup ? (
             <span className="baby-grok-bot-chat-kind-badge">Group</span>
           ) : null}
@@ -237,6 +248,7 @@ function NewConversationMenu({
 export function Sidebar() {
   const store = useGrokBotStore();
   const slots = useGrokBotSlots();
+  const { playback } = useRobotSpeech();
   const { state, actions } = store;
   const [query, setQuery] = useState("");
   const [newMenuOpen, setNewMenuOpen] = useState(false);
@@ -253,7 +265,7 @@ export function Sidebar() {
   } | null>(null);
 
   const collapsed = state.isSidebarCollapsed;
-  const renderedWidth = collapsed ? COLLAPSED_WIDTH : state.sidebarWidth;
+  const renderedWidth = collapsed ? SIDEBAR_COLLAPSED_WIDTH : state.sidebarWidth;
   const activeAgent =
     state.agents.find((agent) => agent.id === state.activeAgentId) ?? null;
   const activeBotProfile = activeAgent?.isGroup
@@ -359,7 +371,7 @@ export function Sidebar() {
     switch (event.key) {
       case "ArrowLeft":
         nextWidth = collapsed
-          ? COLLAPSED_WIDTH
+          ? SIDEBAR_COLLAPSED_WIDTH
           : Math.max(
               SIDEBAR_COLLAPSE_AT_WIDTH - 1,
               state.sidebarWidth - RESIZE_STEP,
@@ -422,28 +434,36 @@ export function Sidebar() {
         style={{ width: renderedWidth }}
       >
         <div className="baby-grok-bot-sidebar-header">
-          <div className="baby-grok-bot-sidebar-header__lead">
-            {!collapsed ? (
+          {!collapsed ? (
+            <div className="baby-grok-bot-sidebar-header__lead">
               <span className="truncate text-[13px] leading-4 font-medium tracking-[-0.1px] text-[color:var(--grok-bot-sidebar-text-primary)]">
                 {state.content.appName}
               </span>
-            ) : (
-              <span className="flex size-6 items-center justify-center rounded-lg bg-[var(--grok-bot-sidebar-hover)] text-[11px] font-semibold text-[color:var(--grok-bot-sidebar-text-primary)]">
-                {state.content.appName.slice(0, 1)}
-              </span>
-            )}
-          </div>
+            </div>
+          ) : null}
           <div className="baby-grok-bot-sidebar-header__actions">
             {collapsed ? (
-              <button
-                aria-label="Search chats"
-                className="baby-grok-bot-sidebar-header__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
-                onClick={focusSearch}
-                title="Search chats"
-                type="button"
-              >
-                <GrokBotIcon name="search" size={14} />
-              </button>
+              <>
+                <button
+                  aria-expanded={false}
+                  aria-label="Expand sidebar"
+                  className="baby-grok-bot-sidebar-header__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
+                  onClick={() => actions.setSidebarCollapsed(false)}
+                  title="Expand sidebar"
+                  type="button"
+                >
+                  <GrokBotIcon name="panel-left-open" size={16} />
+                </button>
+                <button
+                  aria-label="Search chats"
+                  className="baby-grok-bot-sidebar-header__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
+                  onClick={focusSearch}
+                  title="Search chats"
+                  type="button"
+                >
+                  <GrokBotIcon name="search" size={16} />
+                </button>
+              </>
             ) : null}
             <div className="relative" ref={newMenuRef}>
               <button
@@ -455,7 +475,7 @@ export function Sidebar() {
                 title="Open chat or create bot or group"
                 type="button"
               >
-                <GrokBotIcon name="plus" size={14} />
+                <GrokBotIcon name="plus" size={collapsed ? 16 : 14} />
               </button>
               {newMenuOpen ? (
                 <NewConversationMenu
@@ -466,23 +486,18 @@ export function Sidebar() {
                 />
               ) : null}
             </div>
-            <button
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="baby-grok-bot-sidebar-header__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
-              onClick={() => actions.setSidebarCollapsed(!collapsed)}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              type="button"
-            >
-              <GrokBotIcon
-                className={cn(
-                  "transition-transform motion-reduce:transition-none",
-                  collapsed && "rotate-180",
-                )}
-                name="chevron-left"
-                size={14}
-              />
-            </button>
+            {!collapsed ? (
+              <button
+                aria-expanded={true}
+                aria-label="Collapse sidebar"
+                className="baby-grok-bot-sidebar-header__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
+                onClick={() => actions.setSidebarCollapsed(true)}
+                title="Collapse sidebar"
+                type="button"
+              >
+                <GrokBotIcon name="panel-left-close" size={14} />
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -556,6 +571,10 @@ export function Sidebar() {
                   agent={agent}
                   collapsed={collapsed}
                   entered={state.recentlyRevealedIds.has(agent.id)}
+                  isSpeaking={
+                    playback.status === "speaking" &&
+                    playback.speakingAgentId === agent.id
+                  }
                   key={agent.id}
                   onContextMenu={onContextMenu}
                   onKeyDown={onKeyDown}
@@ -574,6 +593,15 @@ export function Sidebar() {
 
         <footer className="baby-grok-bot-sidebar-footer">
           <button
+            aria-label="Connect iPhone / PWA"
+            className="baby-grok-bot-sidebar-footer__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
+            onClick={() => window.dispatchEvent(new CustomEvent("agybot:open-phone-modal"))}
+            title="Connect Phone"
+            type="button"
+          >
+            <GrokBotIcon name="smartphone" size={collapsed ? 16 : 15} />
+          </button>
+          <button
             aria-expanded={state.isSettingsOpen}
             aria-label="Open agent settings"
             className="baby-grok-bot-sidebar-footer__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
@@ -582,25 +610,7 @@ export function Sidebar() {
             title="Agent settings"
             type="button"
           >
-            <GrokBotIcon name="gear" size={15} />
-          </button>
-          <button
-            aria-label="Open private chat"
-            className="baby-grok-bot-sidebar-footer__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
-            onClick={openCompose}
-            title="Open private chat"
-            type="button"
-          >
-            <GrokBotIcon name="plus" size={15} />
-          </button>
-          <button
-            aria-label="Connect iPhone / PWA"
-            className="baby-grok-bot-sidebar-footer__action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
-            onClick={() => window.dispatchEvent(new CustomEvent("agybot:open-phone-modal"))}
-            title="Connect Phone"
-            type="button"
-          >
-            <GrokBotIcon name="link" size={15} />
+            <GrokBotIcon name="gear" size={collapsed ? 16 : 15} />
           </button>
           {!collapsed ? (
             <button

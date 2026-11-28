@@ -15,6 +15,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "npm --workspace=server run build && npm --workspace=web run build",
     "test": "vitest run",
+    "audit:ui": "node scripts/ui-audit.mjs",
     "start": "node --max-old-space-size=128 server/dist/server/src/cli.js start",
     "pair": "node server/dist/server/src/cli.js pair",
     "service:install": "node server/dist/server/src/cli.js service install",

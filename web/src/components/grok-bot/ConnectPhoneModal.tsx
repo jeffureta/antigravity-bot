@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import type { DaemonHealth, PairingInfoResponse } from "../../../../shared/types";
 import { antigravityApi } from "../../lib/api/antigravityClient";
+import { GrokBotIcon } from "./GrokBotIcon";
 
 export function ConnectPhoneModal({
   open,
@@ -41,6 +42,18 @@ export function ConnectPhoneModal({
     void load();
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const rotate = async () => {
@@ -64,13 +77,21 @@ export function ConnectPhoneModal({
   return (
     <div
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       role="dialog"
     >
-      <div className="w-full max-w-md rounded-2xl border border-[var(--grok-bot-border-default)] bg-[var(--cursor-bg-elevated)] p-5 text-[color:var(--cursor-text-primary)] shadow-2xl">
+      <div
+        className="w-full max-w-md rounded-2xl border border-[var(--grok-bot-border-default)] bg-[color-mix(in_srgb,var(--grok-bot-bg-elevated)_90%,transparent)] p-5 text-[color:var(--cursor-text-primary)] shadow-2xl backdrop-blur-2xl"
+        data-modal-card=""
+      >
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-[16px] font-semibold">Connect iPhone / PWA</h2>
+            <h2 className="text-[16px] font-semibold text-[color:var(--cursor-text-primary)]">
+              Connect iPhone / PWA
+            </h2>
             <p className="text-[12px] text-[color:var(--cursor-text-secondary)]">
               Scan on home Wi-Fi or Tailscale, then tap Share → Add to Home Screen.
             </p>
@@ -81,12 +102,12 @@ export function ConnectPhoneModal({
             onClick={onClose}
             type="button"
           >
-            ✕
+            <GrokBotIcon name="close" size={15} />
           </button>
         </div>
 
         {error ? (
-          <p className="mt-3 rounded-lg bg-red-500/10 p-2.5 text-[12px] text-red-400">
+          <p className="mt-3 rounded-lg bg-red-500/15 p-2.5 text-[12px] text-[color:var(--grok-bot-text-danger)]">
             {error}
           </p>
         ) : null}
@@ -104,28 +125,34 @@ export function ConnectPhoneModal({
             <div className="space-y-1.5 rounded-xl border border-[var(--grok-bot-border-default)] bg-[var(--grok-bot-bg-tertiary)] p-3 text-[12px]">
               <div className="flex justify-between gap-2">
                 <span className="text-[color:var(--cursor-text-secondary)]">6-Digit PIN</span>
-                <span className="font-mono text-[14px] font-semibold tracking-widest">
+                <span className="font-mono text-[14px] font-semibold tracking-widest text-[color:var(--cursor-text-primary)]">
                   {pairing.pin}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[color:var(--cursor-text-secondary)]">Wi-Fi LAN</span>
-                <span className="truncate font-mono">{pairing.endpoints.ipUrl}</span>
+                <span className="truncate font-mono text-[color:var(--cursor-text-primary)]">
+                  {pairing.endpoints.ipUrl}
+                </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[color:var(--cursor-text-secondary)]">mDNS (.local)</span>
-                <span className="truncate font-mono">{pairing.endpoints.mDnsUrl}</span>
+                <span className="truncate font-mono text-[color:var(--cursor-text-primary)]">
+                  {pairing.endpoints.mDnsUrl}
+                </span>
               </div>
               {pairing.endpoints.tailscaleUrl ? (
                 <div className="flex justify-between gap-2">
                   <span className="text-[color:var(--cursor-text-secondary)]">Tailscale HTTPS</span>
-                  <span className="truncate font-mono">{pairing.endpoints.tailscaleUrl}</span>
+                  <span className="truncate font-mono text-[color:var(--cursor-text-primary)]">
+                    {pairing.endpoints.tailscaleUrl}
+                  </span>
                 </div>
               ) : null}
             </div>
 
             {health ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[color:var(--cursor-text-tertiary)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[color:var(--cursor-text-secondary)]">
                 <span>
                   Server RSS: {health.rssMb} MB · Workers: {health.activeWorkers}/
                   {health.maxConcurrentWorkers}
@@ -139,6 +166,7 @@ export function ConnectPhoneModal({
             <div className="flex items-center justify-end gap-2">
               <button
                 className="baby-grok-bot-card-action"
+                data-variant="secondary"
                 disabled={rotating}
                 onClick={() => void rotate()}
                 type="button"
