@@ -5,6 +5,7 @@ import type {
   MouseEvent as ReactMouseEvent,
 } from "react";
 import { useGrokBotStore } from "../../lib/grok-bot/store";
+import { robotSpeechEngine } from "../../lib/voice/robotSpeechEngine";
 import type {
   GrokBotContextMenuState,
   GrokBotContextMenuTarget,
@@ -328,6 +329,24 @@ export function ContextMenu({ className }: ContextMenuProps) {
     }
   } else if (target?.kind === "message" && messageEntry) {
     label = agent?.isGroup ? "Group message" : "Message";
+    const isSpeakingEntry =
+      robotSpeechEngine.getPlayback().status !== "idle" &&
+      robotSpeechEngine.getPlayback().speakingEntryId === messageEntry.id;
+    menuActions.push({
+      id: "speak-message",
+      label: isSpeakingEntry ? "Stop reading" : "Read aloud",
+      onSelect: () => {
+        if (isSpeakingEntry) {
+          robotSpeechEngine.stop();
+        } else {
+          void robotSpeechEngine.speak({
+            entryId: messageEntry.id,
+            agentId: target.agentId,
+            text: entryMenuText(messageEntry),
+          });
+        }
+      },
+    });
     menuActions.push({
       id: "copy-message",
       label: "Copy message",

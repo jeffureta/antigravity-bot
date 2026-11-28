@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { FEATURES } from "../../config/featureFlags";
 import { BabyGrokBot } from "../BabyGrokBot";
 import { useGrokBotActions, useGrokBotStore } from "../../lib/grok-bot/store";
-import { useResolvedBabyGrokBotTheme } from "../../lib/theme";
+import { isDarkTheme, useResolvedBabyGrokBotTheme } from "../../lib/theme";
 import { AgentSettingsPanel } from "./AgentSettingsPanel";
 import { ContextMenu } from "./ContextMenu";
 import { CreateConversationSheet } from "./CreateConversationSheet";
@@ -191,14 +191,14 @@ export function GrokBotMobileApp({
                   agents={visibleAgents}
                   animatedPinned={state.recentlyRevealedIds.size > 0}
                   onOpenAgent={openAgent}
-                  isDark={resolvedTheme === "cursor-dark"}
+                  isDark={isDarkTheme(resolvedTheme)}
                   onOpenCreate={openCreateMenu}
                   onOpenMenu={actions.openContextMenu}
                   onToggleTheme={() =>
                     actions.setTheme(
-                      resolvedTheme === "cursor-dark"
+                      isDarkTheme(resolvedTheme)
                         ? "cursor-light"
-                        : "cursor-dark",
+                        : "antigravity-onyx",
                     )
                   }
                   title={state.content.appName}

@@ -18,6 +18,7 @@ import type {
   GrokBotTranscriptEntry,
 } from "./lib/grok-bot/types";
 import type { AgentHue } from "./lib/types";
+import { resolveThemeValue, syncDocumentTheme } from "./lib/theme";
 
 function mapTranscriptRecord(rec: TranscriptRecord): GrokBotTranscriptEntry | null {
   const p = rec.payload;
@@ -214,6 +215,23 @@ export default function App() {
       });
     }
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("baby-grok-bot-theme") as
+        | "auto"
+        | "cursor-light"
+        | "antigravity-onyx"
+        | "antigravity-midnight"
+        | "antigravity-tokyo-night"
+        | "cursor-dark"
+        | null;
+      const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+      syncDocumentTheme(resolveThemeValue(stored ?? "auto", Boolean(systemDark)));
+    } catch {
+      syncDocumentTheme("antigravity-onyx");
+    }
+  }, []);
 
   useEffect(() => {
     void bootstrapAuthAndData();

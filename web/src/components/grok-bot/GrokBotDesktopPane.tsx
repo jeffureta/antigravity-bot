@@ -16,6 +16,7 @@ import type {
   GrokBotTranscriptEntry,
   TranscriptComputerUseEntry,
 } from "../../lib/grok-bot/types";
+import { FEATURES } from "../../config/featureFlags";
 import { useGrokBotActions, useGrokBotStore } from "../../lib/grok-bot/store";
 import { AgentSettingsPanel } from "./AgentSettingsPanel";
 import { GrokBotIcon } from "./AgentAvatar";
@@ -77,73 +78,6 @@ function latestComputerEntry(entries: GrokBotTranscriptEntry[]) {
     }
   }
   return null;
-}
-
-function DesktopIcon() {
-  return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 20 20">
-      <rect
-        height="10.5"
-        rx="1.7"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        width="14.5"
-        x="2.75"
-        y="3.25"
-      />
-      <path
-        d="M7 16.75h6M10 13.75v3"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.35"
-      />
-    </svg>
-  );
-}
-
-function ExpandIcon({ close = false }: { close?: boolean }) {
-  if (close) {
-    return (
-      <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
-        <path
-          d="m4.25 4.25 7.5 7.5m0-7.5-7.5 7.5"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.35"
-        />
-      </svg>
-    );
-  }
-
-  return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
-      <path
-        d="M6.25 3.5h-2.5a.25.25 0 0 0-.25.25v2.5M9.75 3.5h2.5a.25.25 0 0 1 .25.25v2.5M6.25 12.5h-2.5a.25.25 0 0 1-.25-.25v-2.5M9.75 12.5h2.5a.25.25 0 0 0 .25-.25v-2.5"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.25"
-      />
-    </svg>
-  );
-}
-
-function ChevronIcon({ direction }: { direction: "left" | "right" }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={direction === "right" ? "rotate-180" : undefined}
-      fill="none"
-      viewBox="0 0 16 16"
-    >
-      <path
-        d="m9.75 3.75-4.25 4.25 4.25 4.25"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.35"
-      />
-    </svg>
-  );
 }
 
 export interface GrokBotDesktopPaneProps {
@@ -243,7 +177,7 @@ export function GrokBotDesktopPane({ className }: GrokBotDesktopPaneProps) {
     state.botProfiles.find((agent) => agent.id === state.settingsAgentId) ??
     state.agents.find((agent) => agent.id === state.settingsAgentId) ??
     activeAgent;
-  const settingsView = view === "settings";
+  const settingsView = !FEATURES.computerPane || view === "settings";
   const activeTranscript = state.transcripts[state.activeAgentId] ?? [];
   const computerEntry: TranscriptComputerUseEntry | null =
     latestComputerEntry(activeTranscript);
@@ -376,7 +310,7 @@ export function GrokBotDesktopPane({ className }: GrokBotDesktopPaneProps) {
             {settingsView ? (
               <GrokBotIcon name="gear" size={15} />
             ) : (
-              <DesktopIcon />
+              <GrokBotIcon name="device-desktop" size={15} />
             )}
           </span>
           <div className="min-w-0 flex-1">
@@ -385,7 +319,7 @@ export function GrokBotDesktopPane({ className }: GrokBotDesktopPaneProps) {
             </p>
             <p className="truncate text-[11px] leading-[14px] text-[var(--cursor-text-tertiary)]">
               {settingsView
-                ? `${settingsAgent?.name ?? "Agent"} - profile, tools, computer`
+                ? `${settingsAgent?.name ?? "Agent"} - profile, theme, voice`
                 : `${activeAgent?.name ?? "Agent"} - ${statusDetails.label}`}
             </p>
           </div>
@@ -397,9 +331,7 @@ export function GrokBotDesktopPane({ className }: GrokBotDesktopPaneProps) {
               title={screenOpen ? "Close full screen" : "Open full screen"}
               type="button"
             >
-              <span className="size-4">
-                {screenOpen ? <ExpandIcon close /> : <ExpandIcon />}
-              </span>
+              <GrokBotIcon name={screenOpen ? "close" : "maximize-2"} size={14} />
             </button>
           ) : null}
           <button
@@ -415,38 +347,38 @@ export function GrokBotDesktopPane({ className }: GrokBotDesktopPaneProps) {
             title={settingsView ? "Close settings" : "Close agent computer"}
             type="button"
           >
-            <span className="size-4">
-              <ChevronIcon direction="right" />
-            </span>
+            <GrokBotIcon name="chevron-right" size={14} />
           </button>
         </header>
 
-        <div
-          className="baby-grok-bot-inspector-tabs"
-          role="tablist"
-          aria-label="Agent inspector"
-        >
-          <button
-            aria-selected={!settingsView}
-            data-active={!settingsView || undefined}
-            onClick={() => setView("computer")}
-            role="tab"
-            type="button"
+        {FEATURES.computerPane ? (
+          <div
+            className="baby-grok-bot-inspector-tabs"
+            role="tablist"
+            aria-label="Agent inspector"
           >
-            <GrokBotIcon name="device-desktop" size={13} />
-            Computer
-          </button>
-          <button
-            aria-selected={settingsView}
-            data-active={settingsView || undefined}
-            onClick={() => setView("settings")}
-            role="tab"
-            type="button"
-          >
-            <GrokBotIcon name="gear" size={13} />
-            Settings
-          </button>
-        </div>
+            <button
+              aria-selected={!settingsView}
+              data-active={!settingsView || undefined}
+              onClick={() => setView("computer")}
+              role="tab"
+              type="button"
+            >
+              <GrokBotIcon name="device-desktop" size={13} />
+              Computer
+            </button>
+            <button
+              aria-selected={settingsView}
+              data-active={settingsView || undefined}
+              onClick={() => setView("settings")}
+              role="tab"
+              type="button"
+            >
+              <GrokBotIcon name="gear" size={13} />
+              Settings
+            </button>
+          </div>
+        ) : null}
 
         {settingsView ? (
           <AgentSettingsPanel

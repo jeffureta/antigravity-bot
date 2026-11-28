@@ -1,39 +1,16 @@
+import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import type { GrokBotIconName } from "../../lib/grok-bot/types";
-
-const ICON_CODEPOINTS: Record<GrokBotIconName, string> = {
-  search: "EA6D",
-  close: "ED82",
-  person: "EA67",
-  people: "EA7E",
-  info: "EA74",
-  "device-desktop": "EA7A",
-  plus: "EA60",
-  mic: "EC12",
-  "arrow-up": "EAA1",
-  check: "EAB2",
-  clock: "EDC0",
-  globe: "EB01",
-  pencil: "EA73",
-  "pencil-square": "EDDD",
-  loading: "EDCA",
-  "check-circle": "EDBA",
-  "x-circle": "EA87",
-  trash: "EA81",
-  "funnel-simple": "EB83",
-  gear: "EAF8",
-  brain: "ED87",
-  image: "EAEA",
-  link: "EB15",
-  "chevron-left": "EAB5",
-  "git-branch": "EDB4",
-  "plus-minus": "F302",
-  "arrow-right-up": "EDC1",
-};
+import {
+  getCachedLucideSvg,
+  getFallbackInnerSvg,
+  loadLucideIcon,
+} from "../../lib/icons/iconRegistry";
 
 export interface GrokBotIconProps {
   name: GrokBotIconName;
   size?: number;
+  strokeWidth?: number;
   className?: string;
   style?: CSSProperties;
 }
@@ -41,30 +18,69 @@ export interface GrokBotIconProps {
 export function GrokBotIcon({
   name,
   size = 16,
+  strokeWidth = 1.75,
   className,
   style,
 }: GrokBotIconProps) {
-  const codepoint = ICON_CODEPOINTS[name];
+  const [resolved, setResolved] = useState<{
+    name: GrokBotIconName;
+    innerHtml: string;
+    source: "cdn" | "cache" | "fallback";
+  }>(() => {
+    const cached = getCachedLucideSvg(name);
+    if (cached) {
+      return { name, innerHtml: cached, source: "cache" };
+    }
+    return { name, innerHtml: getFallbackInnerSvg(name), source: "fallback" };
+  });
+
+  useEffect(() => {
+    const cached = getCachedLucideSvg(name);
+    if (cached) {
+      setResolved({ name, innerHtml: cached, source: "cache" });
+      return;
+    }
+
+    setResolved({
+      name,
+      innerHtml: getFallbackInnerSvg(name),
+      source: "fallback",
+    });
+
+    let active = true;
+    void loadLucideIcon(name).then((result) => {
+      if (!active) return;
+      setResolved({ name, innerHtml: result.innerHtml, source: result.source });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [name]);
+
+  const innerHtml =
+    resolved.name === name ? resolved.innerHtml : getFallbackInnerSvg(name);
+  const source = resolved.name === name ? resolved.source : "fallback";
 
   return (
-    <span
+    <svg
       aria-hidden="true"
       className={className}
+      dangerouslySetInnerHTML={{ __html: innerHtml }}
       data-grok-bot-icon={name}
-      style={{
-        display: "inline-flex",
-        width: size,
-        height: size,
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-        fontFamily: "CursorIcons16",
-        fontSize: `${size}px`,
-        lineHeight: 1,
-        ...style,
-      }}
-    >
-      {String.fromCodePoint(Number.parseInt(codepoint, 16))}
-    </span>
+      data-icon-source={source}
+      fill="none"
+      focusable="false"
+      height={size}
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={strokeWidth}
+      style={{ flexShrink: 0, ...style }}
+      viewBox="0 0 24 24"
+      width={size}
+    />
   );
 }
+
+export default GrokBotIcon;

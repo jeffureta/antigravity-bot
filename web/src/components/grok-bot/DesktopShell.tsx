@@ -9,6 +9,7 @@ import {
   useGrokBotSlots,
   useGrokBotStore,
 } from "../../lib/grok-bot/store";
+import { SIDEBAR_COLLAPSED_WIDTH } from "../../lib/grok-bot/types";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
@@ -18,8 +19,6 @@ import { GrokBotDesktopPane } from "./GrokBotDesktopPane";
 import { GrokBotScreenOverlay } from "./GrokBotScreenOverlay";
 import { GrokBotTranscript } from "./GrokBotTranscript";
 import { Sidebar } from "./Sidebar";
-
-const COLLAPSED_WIDTH = 84;
 
 const cn = (...values: Array<string | false | null | undefined>) =>
   values.filter(Boolean).join(" ");
@@ -203,7 +202,7 @@ export function DesktopShell({ className }: DesktopShellProps) {
   const ComposerSlot = slots.composer;
   const shellRef = useRef<HTMLDivElement>(null);
   const sidebarWidth = state.isSidebarCollapsed
-    ? COLLAPSED_WIDTH
+    ? SIDEBAR_COLLAPSED_WIDTH
     : state.sidebarWidth;
   const paneWidth = state.isDesktopPaneOpen ? state.desktopPaneWidth : 0;
 

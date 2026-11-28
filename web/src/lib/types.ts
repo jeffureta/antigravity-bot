@@ -1,6 +1,14 @@
 import type { CSSProperties, ReactNode } from "react";
 
-export type BabyGrokBotTheme = "auto" | "cursor-light" | "cursor-dark";
+export type BabyGrokBotTheme =
+  | "auto"
+  | "cursor-light"
+  | "antigravity-onyx"
+  | "antigravity-midnight"
+  | "antigravity-tokyo-night"
+  | "cursor-dark";
+
+export type ResolvedBabyGrokBotTheme = Exclude<BabyGrokBotTheme, "auto">;
 
 export type CssVariableStyle = CSSProperties & {
   [key: `--${string}`]: string | number | undefined;
@@ -131,11 +139,15 @@ export interface TranscriptProps {
 const HUE_ALIASES: Record<string, number> = {
   gray: 0,
   red: 6,
+  rose: 348,
   orange: 28,
+  amber: 38,
   yellow: 43,
   green: 145,
+  emerald: 152,
   teal: 174,
   blue: 214,
+  cobalt: 218,
   indigo: 238,
   violet: 270,
   magenta: 326,

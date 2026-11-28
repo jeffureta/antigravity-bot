@@ -25,6 +25,11 @@ import {
 } from "../config.js";
 import type { BotDatabase } from "../db/database.js";
 import { getLanEndpoints } from "../network/lanInfo.js";
+import {
+  isMacSayAvailable,
+  ROBOT_VOICE_PRESETS,
+  synthesizeSpeech,
+} from "../tts/robotVoiceService.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -495,6 +500,41 @@ async function handleApiRequest(
       return;
     }
     sendJson(res, 200, { ok: true, decision: resolved.decision });
+    return;
+  }
+
+  // 9. Robot Text-to-Speech (TTS)
+  if (method === "GET" && pathname === "/api/tts/voices") {
+    sendJson(res, 200, {
+      supported: isMacSayAvailable(),
+      presets: [...ROBOT_VOICE_PRESETS],
+    });
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/tts") {
+    const body = await readJsonBody<{
+      text?: string;
+      voice?: string;
+      rate?: number;
+    }>(req);
+    try {
+      const result = await synthesizeSpeech({
+        text: body.text ?? "",
+        voice: body.voice as any,
+        rate: body.rate,
+      });
+      res.writeHead(200, {
+        "Content-Type": result.contentType,
+        "Content-Length": result.audio.length,
+        "Cache-Control": "no-store",
+      });
+      res.end(result.audio);
+    } catch (err) {
+      sendJson(res, 400, {
+        error: err instanceof Error ? err.message : "TTS synthesis failed",
+      });
+    }
     return;
   }
 

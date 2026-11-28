@@ -1,7 +1,8 @@
+import { useEffect } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { CssVariableStyle, BabyGrokBotProps } from "../lib/types";
 import { getAgentPalette } from "../lib/types";
-import { useResolvedBabyGrokBotTheme } from "../lib/theme";
+import { syncDocumentTheme, useResolvedBabyGrokBotTheme } from "../lib/theme";
 
 const cn = (...values: Array<string | false | null | undefined>) =>
   values.filter(Boolean).join(" ");
@@ -17,6 +18,10 @@ export function BabyGrokBot({
 }: BabyGrokBotProps) {
   const reducedMotion = useReducedMotion() ?? false;
   const resolvedTheme = useResolvedBabyGrokBotTheme(theme);
+
+  useEffect(() => {
+    syncDocumentTheme(resolvedTheme);
+  }, [resolvedTheme]);
   const palette = getAgentPalette(agentName);
   const {
     glassTint,

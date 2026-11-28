@@ -9,6 +9,12 @@ import type {
   GrokBotAgent,
   GrokBotAvatarShape,
 } from "../../lib/grok-bot/types";
+import { ANTIGRAVITY_THEMES } from "../../lib/theme";
+import {
+  ROBOT_VOICE_OPTIONS,
+  robotSpeechEngine,
+  useRobotSpeech,
+} from "../../lib/voice/robotSpeechEngine";
 import { PRODUCT_AVATAR_SHAPES } from "../../lib/grok-bot/avatarShapes";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 import { GroupMembersEditor } from "./GroupMembersEditor";
@@ -120,6 +126,7 @@ export function AgentSettingsPanel({
   onOpenComputer,
 }: AgentSettingsPanelProps) {
   const { state, actions } = useGrokBotStore();
+  const { settings: voiceSettings, playback: voicePlayback } = useRobotSpeech();
   const activeConversation = state.agents.find(
     (candidate) => candidate.id === state.activeAgentId,
   );
@@ -334,22 +341,130 @@ export function AgentSettingsPanel({
 
       <Section
         title="Appearance"
-        description="Theme applies across all conversations."
+        description="Antigravity dark and light themes apply across desktop, modals, and mobile."
+      >
+        <div
+          aria-label="Theme"
+          className="baby-grok-bot-theme-grid"
+          role="radiogroup"
+        >
+          {ANTIGRAVITY_THEMES.map((item) => {
+            const selected = state.theme === item.id;
+            return (
+              <button
+                aria-checked={selected}
+                className="baby-grok-bot-theme-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--grok-bot-current-agent-accent)]"
+                data-selected={selected}
+                data-theme-option={item.id}
+                key={item.id}
+                onClick={() => actions.setTheme(item.id)}
+                role="radio"
+                type="button"
+              >
+                <span className="baby-grok-bot-theme-card__swatches" aria-hidden="true">
+                  {item.previewSwatches.map((hex, index) => (
+                    <span
+                      className="baby-grok-bot-theme-card__swatch"
+                      key={index}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+                <span className="block truncate text-[11px] font-semibold leading-4">
+                  {item.label}
+                </span>
+                <span className="block truncate text-[10px] leading-3 text-[var(--cursor-text-tertiary)]">
+                  {item.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section
+        title="Voice (Read Out Loud)"
+        description="Synthetic robotic speech powered by your Mac & Web Audio."
       >
         <label className="baby-grok-bot-settings-field">
-          <span>Theme</span>
+          <span>Robot voice preset</span>
           <select
-            aria-label="Theme"
+            aria-label="Robot voice preset"
             onChange={(event) =>
-              actions.setTheme(event.target.value as typeof state.theme)
+              robotSpeechEngine.updateSettings({
+                preset: event.target.value as typeof voiceSettings.preset,
+              })
             }
-            value={state.theme}
+            value={voiceSettings.preset}
           >
-            <option value="auto">Follow system</option>
-            <option value="cursor-light">Light</option>
-            <option value="cursor-dark">Dark</option>
+            {ROBOT_VOICE_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
+
+        <label className="baby-grok-bot-settings-field">
+          <span>Speech speed ({voiceSettings.rate.toFixed(2)}x)</span>
+          <input
+            aria-label="Speech speed"
+            max={1.5}
+            min={0.75}
+            onChange={(event) =>
+              robotSpeechEngine.updateSettings({
+                rate: Number(event.target.value),
+              })
+            }
+            step={0.05}
+            type="range"
+            value={voiceSettings.rate}
+          />
+        </label>
+
+        <div className="baby-grok-bot-settings-row">
+          <span className="min-w-0 flex-1">
+            <span className="baby-grok-bot-settings-row__title">
+              Auto-read new replies
+            </span>
+            <span className="baby-grok-bot-settings-row__description">
+              Automatically speak completed assistant messages
+            </span>
+          </span>
+          <Toggle
+            checked={voiceSettings.autoRead}
+            label="Auto-read new replies"
+            onChange={(checked) =>
+              robotSpeechEngine.updateSettings({ autoRead: checked })
+            }
+          />
+        </div>
+
+        <div className="baby-grok-bot-settings-actions">
+          <button
+            className="baby-grok-bot-settings-save"
+            onClick={() => {
+              if (
+                voicePlayback.status !== "idle" &&
+                voicePlayback.speakingEntryId === "voice-test"
+              ) {
+                robotSpeechEngine.stop();
+              } else {
+                void robotSpeechEngine.speak({
+                  entryId: "voice-test",
+                  agentId: agent.id,
+                  text: `Greetings human. I am ${agent.name}, running on Antigravity Bot.`,
+                });
+              }
+            }}
+            type="button"
+          >
+            {voicePlayback.status !== "idle" &&
+            voicePlayback.speakingEntryId === "voice-test"
+              ? "Stop Test"
+              : "Test Voice"}
+          </button>
+        </div>
       </Section>
 
       {agent.isGroup && FEATURES.groupChats ? (

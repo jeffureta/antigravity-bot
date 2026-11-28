@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
 import type { AntigravityBotConfig } from "../../../../shared/types";
 import { antigravityApi } from "../api/antigravityClient";
 import type { BabyGrokBotTheme } from "../types";
+import { resolveThemeValue, syncDocumentTheme } from "../theme";
+import { robotSpeechEngine } from "../voice/robotSpeechEngine";
 import { DEFAULT_DEMO_CONTENT } from "./demoContent";
 import type { GrokBotSlots } from "./extensions";
 import { formatChoiceAnswer, formatSystemEvent } from "./format";
@@ -64,7 +66,12 @@ let liveCounter = 0;
 
 function isBabyGrokBotTheme(value: unknown): value is BabyGrokBotTheme {
   return (
-    value === "auto" || value === "cursor-light" || value === "cursor-dark"
+    value === "auto" ||
+    value === "cursor-light" ||
+    value === "antigravity-onyx" ||
+    value === "antigravity-midnight" ||
+    value === "antigravity-tokyo-night" ||
+    value === "cursor-dark"
   );
 }
 
@@ -334,6 +341,10 @@ function createGrokBotStore(
     if (!isBabyGrokBotTheme(theme) || state.theme === theme) return;
     commit({ theme });
     writeStoredTheme(theme);
+    const systemDark =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    syncDocumentTheme(resolveThemeValue(theme, Boolean(systemDark)));
   }
 
   function updateAgent(agentId: string, patch: Partial<GrokBotAgent>): void {
@@ -839,7 +850,9 @@ function createGrokBotStore(
       );
     }
     const finalContent = canonicalContent ?? output;
+    let spokenEntryId: string | null = null;
     if (messageEntryId) {
+      spokenEntryId = messageEntryId;
       updateEntry(agentId, messageEntryId, (entry) =>
         entry.kind === "send-message"
           ? {
@@ -851,6 +864,7 @@ function createGrokBotStore(
       );
     } else if (finalContent) {
       const entryId = ensureMessageEntry();
+      spokenEntryId = entryId;
       updateEntry(agentId, entryId, (entry) =>
         entry.kind === "send-message"
           ? {
@@ -860,6 +874,19 @@ function createGrokBotStore(
             }
           : entry,
       );
+    }
+
+    if (
+      finalContent &&
+      spokenEntryId &&
+      state.activeAgentId === agentId &&
+      robotSpeechEngine.getSettings().autoRead
+    ) {
+      void robotSpeechEngine.speak({
+        entryId: spokenEntryId,
+        agentId,
+        text: finalContent,
+      });
     }
 
     const currentAgent = state.agents.find((agent) => agent.id === agentId);

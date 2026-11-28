@@ -4,6 +4,7 @@ import {
   useGrokBotContent,
   useGrokBotStore,
 } from "../../lib/grok-bot/store";
+import { useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 
 const cn = (...values: Array<string | false | null | undefined>) =>
@@ -13,6 +14,9 @@ export function ChatHeader() {
   const agent = useActiveAgent();
   const content = useGrokBotContent();
   const { state, actions } = useGrokBotStore();
+  const { playback } = useRobotSpeech();
+  const isSpeaking =
+    playback.status === "speaking" && playback.speakingAgentId === agent?.id;
   const isWorking = Boolean(agent?.isRunning || agent?.isComposingMessage);
   const displayTitle = agent?.conversationTitle ?? agent?.name ?? "No agent";
   const isScreenOpen =
@@ -35,6 +39,7 @@ export function ChatHeader() {
       <div className="baby-grok-bot-agent-title-pill flex h-8 min-w-0 max-w-[min(420px,54vw)] items-center gap-2 rounded-full pr-3 pl-1">
         <AgentAvatar
           agent={agent ?? undefined}
+          avatarState={isSpeaking ? "speaking" : undefined}
           name={agent?.name ?? "Agent"}
           size={22}
           working={isWorking}

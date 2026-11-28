@@ -11,7 +11,7 @@ import type {
   GrokBotContextMenuState,
   GrokBotViewer,
 } from "../../lib/grok-bot/types";
-import { AgentAvatar } from "./AgentAvatar";
+import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 import {
   openAgentContextMenu,
   openAgentContextMenuFromKeyboard,
@@ -310,20 +310,11 @@ function ConversationRow({
               {displayTitle}
             </span>
             {pinned ? (
-              <svg
-                aria-hidden="true"
-                className="size-3 shrink-0 text-[color:var(--grok-bot-current-agent-accent)]"
-                fill="none"
-                viewBox="0 0 16 16"
-              >
-                <path
-                  d="M5.25 1.75h5.5l-.75 3.5 1.75 2.5H4.25L6 5.25l-.75-3.5ZM8 7.75v6.5"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="1.25"
-                />
-              </svg>
+              <GrokBotIcon
+                className="shrink-0 text-[color:var(--cursor-text-tertiary)]"
+                name="pin"
+                size={11}
+              />
             ) : null}
           </span>
           {agent.isGroup ? (
@@ -416,42 +407,9 @@ export function MobileChatList({
               type="button"
             >
               {isDark ? (
-                <svg
-                  aria-hidden="true"
-                  fill="none"
-                  height="15"
-                  viewBox="0 0 16 16"
-                  width="15"
-                >
-                  <circle
-                    cx="8"
-                    cy="8"
-                    r="2.75"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                  />
-                  <path
-                    d="M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"
-                    stroke="currentColor"
-                    strokeLinecap="round"
-                    strokeWidth="1.35"
-                  />
-                </svg>
+                <GrokBotIcon name="sun" size={15} />
               ) : (
-                <svg
-                  aria-hidden="true"
-                  fill="none"
-                  height="15"
-                  viewBox="0 0 16 16"
-                  width="15"
-                >
-                  <path
-                    d="M12.8 10.15A5.4 5.4 0 0 1 5.85 3.2 5.45 5.45 0 1 0 12.8 10.15Z"
-                    stroke="currentColor"
-                    strokeLinejoin="round"
-                    strokeWidth="1.35"
-                  />
-                </svg>
+                <GrokBotIcon name="moon" size={15} />
               )}
             </button>
           ) : null}
@@ -462,20 +420,7 @@ export function MobileChatList({
             onClick={openCreate}
             type="button"
           >
-            <svg
-              aria-hidden="true"
-              fill="none"
-              height="14"
-              viewBox="0 0 16 16"
-              width="14"
-            >
-              <path
-                d="M8 3v10M3 8h10"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="1.5"
-              />
-            </svg>
+            <GrokBotIcon name="plus" size={15} />
           </button>
         </div>
       </header>
