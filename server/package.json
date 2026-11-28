@@ -1,0 +1,16 @@
+{
+  "name": "@antigravity-bot/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/server/src/cli.js",
+    "dev": "tsx watch src/cli.ts start --port 4180"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.5"
+  }
+}

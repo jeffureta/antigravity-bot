@@ -1,0 +1,38 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overscroll-behavior: none;
+}
+
+@media (max-width: 767px) {
+  .baby-grok-bot-mobile-root {
+    height: var(--grok-bot-mobile-viewport-height, 100dvh);
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overscroll-behavior: none;
+  }
+
+  .baby-grok-bot-mobile-header-safe {
+    padding-top: max(6px, env(safe-area-inset-top, 0px));
+  }
+
+  .baby-grok-bot-approval-actions {
+    flex-direction: column;
+  }
+
+  .baby-grok-bot-approval-actions > button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* Compact spacing for iPhone SE (2022) and shorter screens */
+@media (max-height: 700px) and (max-width: 767px) {
+  .baby-grok-bot-mobile-chat-screen .baby-grok-bot-transcript {
+    padding-top: 3.25rem;
+    padding-bottom: 5rem;
+  }
+}

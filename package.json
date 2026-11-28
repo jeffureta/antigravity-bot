@@ -1,0 +1,36 @@
+{
+  "name": "antigravity-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first Grok Bot copycat powered by Google Antigravity ACP on Apple Silicon",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "bin": {
+    "agybot": "./server/dist/server/src/cli.js"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm --workspace=server run build && npm --workspace=web run build",
+    "test": "vitest run",
+    "start": "node --max-old-space-size=128 server/dist/server/src/cli.js start",
+    "pair": "node server/dist/server/src/cli.js pair",
+    "service:install": "node server/dist/server/src/cli.js service install",
+    "service:status": "node server/dist/server/src/cli.js service status",
+    "service:start": "node server/dist/server/src/cli.js service start",
+    "service:stop": "node server/dist/server/src/cli.js service stop",
+    "service:restart": "node server/dist/server/src/cli.js service restart",
+    "service:logs": "node server/dist/server/src/cli.js service logs",
+    "service:uninstall": "node server/dist/server/src/cli.js service uninstall"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.9.2",
+    "vitest": "^3.1.3",
+    "jsdom": "^26.1.0",
+    "@testing-library/react": "^16.3.0"
+  }
+}
