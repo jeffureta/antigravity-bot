@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { FEATURES } from "../../config/featureFlags";
 import { BabyGrokBot } from "../BabyGrokBot";
 import { useGrokBotActions, useGrokBotStore } from "../../lib/grok-bot/store";
@@ -84,6 +84,12 @@ export function GrokBotMobileApp({
   const resolvedTheme = useResolvedBabyGrokBotTheme(state.theme);
   const [screen, setScreen] = useState<MobileScreen>(initialScreen);
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [pendingPrefill, setPendingPrefill] = useState<{
+    id: number;
+    agentId: string;
+    text: string;
+  } | null>(null);
+  const prefillSeqRef = useRef(1);
 
   const visibleAgents = state.agents.filter(
     (agent) => !state.hiddenAgentIds.has(agent.id),
@@ -109,6 +115,18 @@ export function GrokBotMobileApp({
     actions.openAgent(agentId);
     setScreen("chat");
   };
+
+  const handleQuickPrompt = (agentId: string, prompt: string) => {
+    setIsCreateMenuOpen(false);
+    actions.openAgent(agentId);
+    prefillSeqRef.current += 1;
+    setPendingPrefill({ id: prefillSeqRef.current, agentId, text: prompt });
+    setScreen("chat");
+  };
+
+  const consumePendingPrefill = useCallback(() => {
+    setPendingPrefill(null);
+  }, []);
 
   const backToList = () => {
     setIsCreateMenuOpen(false);
@@ -194,6 +212,10 @@ export function GrokBotMobileApp({
                   isDark={isDarkTheme(resolvedTheme)}
                   onOpenCreate={openCreateMenu}
                   onOpenMenu={actions.openContextMenu}
+                  onOpenSettings={() =>
+                    actions.openSettings(activeAgent?.botId ?? activeAgent?.id)
+                  }
+                  onQuickPrompt={handleQuickPrompt}
                   onToggleTheme={() =>
                     actions.setTheme(
                       isDarkTheme(resolvedTheme)
@@ -212,6 +234,12 @@ export function GrokBotMobileApp({
                   agents={state.botProfiles}
                   entries={activeEntries}
                   onBack={backToList}
+                  onConsumePrefill={consumePendingPrefill}
+                  prefillText={
+                    pendingPrefill && pendingPrefill.agentId === activeAgent.id
+                      ? { id: pendingPrefill.id, text: pendingPrefill.text }
+                      : null
+                  }
                 />
               </div>
             ) : null}
@@ -335,11 +363,11 @@ export function GrokBotMobileApp({
                 <span className="text-[14px] font-semibold">Bot Settings</span>
                 <button
                   aria-label="Close settings"
-                  className="flex size-8 items-center justify-center rounded-full bg-[var(--grok-bot-bg-tertiary)] text-[color:var(--cursor-text-secondary)]"
+                  className="flex size-11 items-center justify-center rounded-full bg-[var(--grok-bot-bg-tertiary)] text-[color:var(--cursor-text-secondary)]"
                   onClick={() => actions.closeSettings()}
                   type="button"
                 >
-                  <GrokBotIcon name="close" size={14} />
+                  <GrokBotIcon name="close" size={16} />
                 </button>
               </header>
               <div className="min-h-0 flex-1 overflow-y-auto p-4">

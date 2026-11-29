@@ -6,6 +6,18 @@ body,
   overscroll-behavior: none;
 }
 
+.baby-grok-bot-pairing-screen {
+  padding-top: max(24px, env(safe-area-inset-top, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+  padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+}
+
+.baby-grok-bot-pairing-theme-toggle {
+  top: max(16px, env(safe-area-inset-top, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+}
+
 @media (max-width: 767px) {
   .baby-grok-bot-mobile-root {
     height: var(--grok-bot-mobile-viewport-height, 100dvh);
@@ -16,6 +28,30 @@ body,
 
   .baby-grok-bot-mobile-header-safe {
     padding-top: max(6px, env(safe-area-inset-top, 0px));
+  }
+
+  .baby-grok-bot-mobile-hub__header {
+    padding-top: max(12px, var(--grok-bot-mobile-safe-top, 0px));
+    padding-right: max(16px, var(--grok-bot-mobile-safe-right, 0px));
+    padding-left: max(16px, var(--grok-bot-mobile-safe-left, 0px));
+  }
+
+  .baby-grok-bot-mobile-hub__scroll {
+    padding-right: max(16px, var(--grok-bot-mobile-safe-right, 0px));
+    padding-bottom: calc(92px + var(--grok-bot-mobile-safe-bottom, 0px));
+    padding-left: max(16px, var(--grok-bot-mobile-safe-left, 0px));
+  }
+
+  .baby-grok-bot-mobile-dock {
+    padding-bottom: max(12px, var(--grok-bot-mobile-safe-bottom, 0px));
+  }
+
+  .baby-grok-bot-mobile-status-strip {
+    margin-top: calc(52px + var(--grok-bot-mobile-safe-top, 0px));
+  }
+
+  .baby-grok-bot-mobile-chat-screen:has(.baby-grok-bot-mobile-status-strip) .baby-grok-bot-transcript {
+    padding-top: 12px;
   }
 
   .baby-grok-bot-approval-actions {
@@ -34,5 +70,38 @@ body,
   .baby-grok-bot-mobile-chat-screen .baby-grok-bot-transcript {
     padding-top: 3.25rem;
     padding-bottom: 5rem;
+  }
+
+  .baby-grok-bot-mobile-hub__header {
+    padding-top: 8px;
+    padding-bottom: 6px;
+  }
+
+  .baby-grok-bot-mobile-hub__scroll {
+    padding-bottom: calc(80px + var(--grok-bot-mobile-safe-bottom, 0px));
+  }
+
+  .baby-grok-bot-mobile-hub__scroll [role="list"] {
+    gap: 6px;
+  }
+
+  .baby-grok-bot-mobile-card {
+    padding: 8px 12px;
+  }
+
+  .baby-grok-bot-mobile-quickstart {
+    margin-top: 0;
+    padding-top: 10px;
+  }
+
+  .baby-grok-bot-mobile-quickstart > div {
+    padding: 10px 12px;
+  }
+
+  .baby-grok-bot-mobile-quickstart button {
+    min-height: 36px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    font-size: 12px;
   }
 }

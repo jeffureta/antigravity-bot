@@ -217,16 +217,120 @@ async function main() {
 
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
+    await cdp.send("Network.enable");
     await cdp.send("Emulation.setDeviceMetricsOverride", {
-      width: 1280,
-      height: 800,
+      width: 390,
+      height: 844,
       deviceScaleFactor: 2,
-      mobile: false,
+      mobile: true,
     });
 
     const pageErrors = [];
     cdp.on("Runtime.exceptionThrown", (params) => {
       pageErrors.push(params.exceptionDetails?.text ?? "Runtime exception");
+    });
+
+    // 0. Unauthenticated Pairing Screen Audit (Light & Onyx at 393x852)
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 393,
+      height: 852,
+      deviceScaleFactor: 3,
+      mobile: true,
+    });
+    await cdp.send("Network.setExtraHTTPHeaders", {
+      headers: { "X-Forwarded-For": "192.168.0.50" },
+    });
+    await cdp.send("Page.navigate", { url: baseUrl });
+    await cdp.eval(`new Promise((resolve) => {
+      const check = () => document.querySelector('[data-pairing-screen]') ? resolve(true) : setTimeout(check, 50);
+      check();
+    })`);
+    await cdp.eval(`
+      localStorage.setItem("baby-grok-bot-theme", "cursor-light");
+      location.reload();
+    `);
+    await new Promise((r) => setTimeout(r, 300));
+    await cdp.eval(`new Promise((resolve) => {
+      const check = () => document.querySelector('[data-pairing-screen]') ? resolve(true) : setTimeout(check, 50);
+      check();
+    })`);
+    await new Promise((r) => setTimeout(r, 250));
+
+    const checkPairingContrast = async () => cdp.eval(`(() => {
+      const parseColor = (s) => {
+        const m = s.match(/rgba?\\(([^)]+)\\)/);
+        if (!m) return [0, 0, 0, 1];
+        const parts = m[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
+        return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+      };
+      const lum = ([r, g, b]) => {
+        const f = (c) => {
+          const v = c / 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const composite = (fg, bg) => [
+        fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+        fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+        fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+        1,
+      ];
+      const contrastRatio = (fgStr, bgStr, fallbackBg = [252, 252, 252, 1]) => {
+        const rawBg = parseColor(bgStr);
+        const bg = rawBg[3] < 1 ? composite(rawBg, fallbackBg) : rawBg;
+        const rawFg = parseColor(fgStr);
+        const fg = rawFg[3] < 1 ? composite(rawFg, bg) : rawFg;
+        const l1 = lum(fg), l2 = lum(bg);
+        return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+      };
+
+      const whiteToken = getComputedStyle(document.documentElement).getPropertyValue('--color-white').trim();
+      const screen = document.querySelector('[data-pairing-screen]');
+      const card = document.querySelector('[data-pairing-card]');
+      const h1 = card?.querySelector('h1');
+      const sub = card?.querySelector('p');
+      const input = card?.querySelector('input');
+      const btn = card?.querySelector('button[type="submit"]');
+      if (!screen || !card || !h1 || !sub || !input || !btn) return { ok: false, reason: 'missing pairing elements' };
+
+      const pageBg = parseColor(getComputedStyle(screen).backgroundColor);
+      const cardBgStr = getComputedStyle(card).backgroundColor;
+      const cardBgComp = composite(parseColor(cardBgStr), pageBg);
+      const inputBg = getComputedStyle(input).backgroundColor;
+      const btnBg = getComputedStyle(btn).backgroundColor;
+      const h1C = contrastRatio(getComputedStyle(h1).color, cardBgStr, pageBg);
+      const subC = contrastRatio(getComputedStyle(sub).color, cardBgStr, pageBg);
+      const inputC = contrastRatio(getComputedStyle(input).color, inputBg, cardBgComp);
+      const btnC = contrastRatio(getComputedStyle(btn).color, btnBg, cardBgComp);
+
+      return {
+        ok: (whiteToken === '#fff' || whiteToken === '#ffffff') && h1C >= 4.5 && subC >= 4.5 && inputC >= 4.5 && btnC >= 4.5,
+        whiteToken,
+        h1C,
+        subC,
+        inputC,
+        btnC,
+      };
+    })()`);
+
+    const pairingLight = await checkPairingContrast();
+    recordCheck("Pairing Screen Light Mode (--color-white intact & WCAG AA contrast)", pairingLight.ok, JSON.stringify(pairingLight));
+    report.screenshots.push(await cdp.screenshot("mobile-pairing-light"));
+
+    await cdp.eval(`document.querySelector('.baby-grok-bot-pairing-theme-toggle')?.click()`);
+    await new Promise((r) => setTimeout(r, 250));
+    const pairingDark = await checkPairingContrast();
+    recordCheck("Pairing Screen Onyx Dark Mode (WCAG AA contrast)", pairingDark.ok, JSON.stringify(pairingDark));
+    report.screenshots.push(await cdp.screenshot("mobile-pairing-onyx"));
+
+    // Restore localhost direct mode for authenticated desktop & mobile checks
+    await cdp.send("Network.setExtraHTTPHeaders", { headers: {} });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 2,
+      mobile: false,
     });
 
     await cdp.send("Page.navigate", { url: baseUrl });
@@ -441,22 +545,113 @@ async function main() {
     recordCheck("Theme switches root data-theme cleanly", tokyoAttr === "antigravity-tokyo-night", tokyoAttr);
     report.screenshots.push(await cdp.screenshot("desktop-tokyo-night"));
 
-    // 5. Mobile Viewport (390x844)
+    // 5. Mobile Viewports: Home Hub (393x852 Onyx & Light, 375x667 SE), Empty Chat, Active Chat
     await cdp.eval(`document.querySelector('[data-theme-option="antigravity-onyx"]')?.click()`);
     await cdp.eval(`document.querySelector('button[aria-label="Close agent settings"]')?.click()`);
     await cdp.send("Emulation.setDeviceMetricsOverride", {
-      width: 390,
-      height: 844,
-      deviceScaleFactor: 2,
+      width: 393,
+      height: 852,
+      deviceScaleFactor: 3,
       mobile: true,
     });
     await new Promise((r) => setTimeout(r, 400));
 
-    // Close mobile settings if still open and open Assistant chat on mobile
+    // Close mobile settings if still open
     await cdp.eval(`document.querySelector('button[aria-label="Close settings"]')?.click()`);
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 250));
+
+    const checkMobileHome = async () => cdp.eval(`(() => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+      const hub = document.querySelector('.baby-grok-bot-mobile-hub');
+      const header = hub?.querySelector('.baby-grok-bot-mobile-hub__header');
+      const cards = Array.from(hub?.querySelectorAll('.baby-grok-bot-mobile-card') ?? []);
+      const quickStart = hub?.querySelector('.baby-grok-bot-mobile-quickstart');
+      const dock = hub?.querySelector('.baby-grok-bot-mobile-dock');
+      const dockBtns = Array.from(dock?.querySelectorAll('button') ?? []);
+      const profileBtn = header?.querySelector('button[aria-label$="profile"]');
+      const minTouch = [profileBtn, ...dockBtns].filter(Boolean).every(el => {
+        const r = el.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44;
+      });
+      const rawMarkdown = cards.some(c => /\\*\\*/.test(c.textContent ?? ''));
+      const quickRect = quickStart?.getBoundingClientRect();
+      const dockRect = dock?.getBoundingClientRect();
+      const balancedSpan = Boolean(quickRect && dockRect && quickRect.bottom <= dockRect.top + 4 && quickRect.bottom >= window.innerHeight * 0.58);
+      return {
+        ok: !overflow && Boolean(hub) && cards.length >= 2 && Boolean(quickStart) && Boolean(dock) && minTouch && !rawMarkdown && balancedSpan,
+        overflow,
+        cards: cards.length,
+        minTouch,
+        rawMarkdown,
+        balancedSpan,
+        quickBottom: quickRect ? Math.round(quickRect.bottom) : 0,
+        dockTop: dockRect ? Math.round(dockRect.top) : 0,
+        vh: window.innerHeight,
+      };
+    })()`);
+
+    const homeOnyx = await checkMobileHome();
+    recordCheck("Mobile Home Hub Onyx (393x852 layout balance, clean previews, >=44px touch targets)", homeOnyx.ok, JSON.stringify(homeOnyx));
+    report.screenshots.push(await cdp.screenshot("mobile-home-onyx"));
+
+    // Toggle theme via bottom dock button to verify Light mode on Mobile Home
+    await cdp.eval(`document.querySelector('.baby-grok-bot-mobile-dock button[aria-label*="light theme"]')?.click()`);
+    await new Promise((r) => setTimeout(r, 250));
+    const homeLight = await checkMobileHome();
+    recordCheck("Mobile Home Hub Light Mode (393x852)", homeLight.ok, JSON.stringify(homeLight));
+    report.screenshots.push(await cdp.screenshot("mobile-home-light"));
+
+    // Switch back to Onyx and verify iPhone SE (375x667)
+    await cdp.eval(`document.querySelector('.baby-grok-bot-mobile-dock button[aria-label*="dark theme"]')?.click()`);
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 375,
+      height: 667,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const homeSe = await checkMobileHome();
+    recordCheck("Mobile Home Hub iPhone SE (375x667 compact density)", homeSe.ok, JSON.stringify(homeSe));
+    report.screenshots.push(await cdp.screenshot("mobile-home-se-onyx"));
+
+    // Back to 393x852 for Empty Chat (Builder) and Active Chat (Assistant)
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 393,
+      height: 852,
+      deviceScaleFactor: 3,
+      mobile: true,
+    });
+    await new Promise((r) => setTimeout(r, 250));
+
     await cdp.eval(`(() => {
-      const btn = Array.from(document.querySelectorAll('.baby-grok-bot-mobile-list-screen button')).find(b => b.textContent?.includes('Assistant'));
+      const btn = Array.from(document.querySelectorAll('.baby-grok-bot-mobile-card')).find(b => b.textContent?.includes('Builder'));
+      btn?.click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 300));
+
+    await cdp.eval(`(() => {
+      const hero = document.querySelector('[data-mobile-empty-hero]');
+      const starter = hero?.querySelector('button');
+      starter?.click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 150));
+
+    const emptyChatCheck = await cdp.eval(`(() => {
+      const hero = document.querySelector('[data-mobile-empty-hero]');
+      const textbox = document.querySelector('.baby-grok-bot-mobile-chat-screen [role="textbox"]');
+      return {
+        ok: Boolean(hero) && Boolean(textbox?.textContent?.trim()),
+        prefilled: textbox?.textContent ?? '',
+      };
+    })()`);
+    recordCheck("Mobile Empty Chat welcome hero & starter prefill (Builder)", emptyChatCheck.ok, JSON.stringify(emptyChatCheck));
+    report.screenshots.push(await cdp.screenshot("mobile-chat-empty-onyx"));
+
+    // Back to list then open Assistant active chat
+    await cdp.eval(`document.querySelector('.baby-grok-bot-mobile-chat-screen button[aria-label="Back to chats"]')?.click()`);
+    await new Promise((r) => setTimeout(r, 250));
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('.baby-grok-bot-mobile-card')).find(b => b.textContent?.includes('Assistant'));
       btn?.click();
     })()`);
     await new Promise((r) => setTimeout(r, 350));

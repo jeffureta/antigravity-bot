@@ -723,6 +723,7 @@ export interface GrokBotTranscriptProps {
   isAgentComposing?: boolean;
   composingBeat?: ComposingBeat;
   className?: string;
+  emptyState?: ReactNode;
   onAtBottomChange?: (atBottom: boolean) => void;
 }
 
@@ -731,6 +732,7 @@ export function GrokBotTranscript({
   isAgentComposing = false,
   composingBeat,
   className,
+  emptyState,
   onAtBottomChange,
 }: GrokBotTranscriptProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -851,7 +853,8 @@ export function GrokBotTranscript({
       role="log"
       tabIndex={0}
     >
-      <div className="flex flex-col gap-1">
+      <div className={cn("flex flex-col gap-1", entries.length === 0 && !showComposing && Boolean(emptyState) && "my-auto")}>
+        {entries.length === 0 && !showComposing && emptyState ? emptyState : null}
         {entries.map((entry, index) => {
           const role = entryRole(entry);
           const previousRole = index > 0 ? entryRole(entries[index - 1]) : null;

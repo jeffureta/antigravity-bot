@@ -28,6 +28,7 @@
   --grok-bot-fill-emphasis: #111110;
   --grok-bot-fill-secondary: #1010000a;
   --grok-bot-fill-accent: #006ceb;
+  --grok-bot-fill-accent-ink: #ffffff;
   --grok-bot-bubble-user: #111110;
   --grok-bot-bubble-user-ink: #ffffff;
   --grok-bot-bubble-agent: #1010000a;
@@ -79,7 +80,8 @@
   --grok-bot-border-default: #ffffff1f;
   --grok-bot-fill-emphasis: #eef2f8;
   --grok-bot-fill-secondary: #ffffff12;
-  --grok-bot-fill-accent: #537fc4;
+  --grok-bot-fill-accent: #6c9bf2;
+  --grok-bot-fill-accent-ink: #0b0e14;
   --grok-bot-bubble-user: #e6ebf4;
   --grok-bot-bubble-user-ink: #101218;
   --grok-bot-bubble-agent: #1d2028;
@@ -133,6 +135,7 @@
   --grok-bot-fill-emphasis: #f3f5fa;
   --grok-bot-fill-secondary: #ffffff12;
   --grok-bot-fill-accent: #6894f5;
+  --grok-bot-fill-accent-ink: #07080d;
   --grok-bot-bubble-user: #edf1f9;
   --grok-bot-bubble-user-ink: #07080d;
   --grok-bot-bubble-agent: #141722;
@@ -186,6 +189,7 @@
   --grok-bot-fill-emphasis: #c0caf5;
   --grok-bot-fill-secondary: #7aa2f714;
   --grok-bot-fill-accent: #7aa2f7;
+  --grok-bot-fill-accent-ink: #15161e;
   --grok-bot-bubble-user: #c0caf5;
   --grok-bot-bubble-user-ink: #15161e;
   --grok-bot-bubble-agent: #24283b;
@@ -239,6 +243,7 @@
   --grok-bot-fill-emphasis: #f0f0f0;
   --grok-bot-fill-secondary: #ffffff0f;
   --grok-bot-fill-accent: #64b5ff;
+  --grok-bot-fill-accent-ink: #101218;
   --grok-bot-bubble-user: #ecece8;
   --grok-bot-bubble-user-ink: #141414;
   --grok-bot-bubble-agent: #262626;

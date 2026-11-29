@@ -50,8 +50,26 @@ export function formatChoiceAnswer(
     .join(", ");
 }
 
+export function stripMarkdownPreview(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1 ")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s{0,3}(?:[-*+]|\d+\.)\s+/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function formatLastEntryPreview(entry?: AgentLastEntry | null): string {
-  return entry?.text ?? "";
+  return stripMarkdownPreview(entry?.text ?? "");
 }
 
 export function formatSystemEvent(event: GrokBotSystemEvent): FormattedSystemEvent {
