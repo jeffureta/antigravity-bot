@@ -9,6 +9,7 @@ import { DEFAULT_PORT, ensureDirSecure, getAppPaths } from "./config.js";
 import { BotDatabase } from "./db/database.js";
 import { createAppServer } from "./http/server.js";
 import { getLanEndpoints } from "./network/lanInfo.js";
+import { SyncHub } from "./sync/syncHub.js";
 import {
   getLaunchAgentStatus,
   installLaunchAgent,
@@ -44,10 +45,12 @@ async function runStart(args: string[]): Promise<void> {
   const approvalBroker = new ApprovalBroker();
   const memoryGovernor = new MemoryGovernor();
   const modelCatalog = new ModelCatalogService();
+  const syncHub = new SyncHub(() => db.getSyncRev());
   const workerPool = new AgyWorkerPool({
     db,
     approvalBroker,
     memoryGovernor,
+    syncHub,
   });
 
   const server = createAppServer({
@@ -57,6 +60,7 @@ async function runStart(args: string[]): Promise<void> {
     approvalBroker,
     modelCatalog,
     memoryGovernor,
+    syncHub,
     port,
   });
 
@@ -77,6 +81,7 @@ async function runStart(args: string[]): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log("[antigravity-bot] Shutting down cleanly...");
+    syncHub.closeAll();
     await workerPool.shutdownAll();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     db.close();

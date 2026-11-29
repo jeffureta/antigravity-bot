@@ -4,6 +4,8 @@ import readline from "node:readline";
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 let nextReqId = 9000;
 const pendingReplies = new Map();
+const attachedSessions = new Set();
+let stalePromptInjected = false;
 
 function send(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -47,11 +49,13 @@ rl.on("line", (line) => {
   }
 
   if (method === "session/new") {
+    const sid = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    attachedSessions.add(sid);
     send({
       jsonrpc: "2.0",
       id,
       result: {
-        sessionId: `sess-${Date.now()}`,
+        sessionId: sid,
         modes: {
           availableModes: [
             { id: "default", name: "Default" },
@@ -67,11 +71,23 @@ rl.on("line", (line) => {
   }
 
   if (method === "session/resume" || method === "session/load") {
+    const sid = params?.sessionId;
+    if (typeof sid === "string" && sid.startsWith("missing-")) {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: `Session not found: ${sid}` },
+      });
+      return;
+    }
+    if (typeof sid === "string") {
+      attachedSessions.add(sid);
+    }
     send({
       jsonrpc: "2.0",
       id,
       result: {
-        sessionId: params.sessionId,
+        sessionId: sid,
         modes: {
           availableModes: [{ id: "default" }, { id: "auto_edit" }, { id: "yolo" }],
           currentModeId: "default",
@@ -82,13 +98,72 @@ rl.on("line", (line) => {
   }
 
   if (method === "session/set_model" || method === "session/set_mode" || method === "session/close") {
+    if (method === "session/close" && params?.sessionId) {
+      attachedSessions.delete(params.sessionId);
+    }
     send({ jsonrpc: "2.0", id, result: {} });
     return;
   }
 
   if (method === "session/prompt") {
     const text = params?.prompt?.[0]?.text ?? "";
-    const sid = params.sessionId;
+    const sid = params?.sessionId;
+
+    if (!sid || !attachedSessions.has(sid)) {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: `Session not found: ${sid ?? "unknown"}` },
+      });
+      return;
+    }
+
+    if (text.includes("FORCE_STALE_SESSION") && !stalePromptInjected) {
+      stalePromptInjected = true;
+      attachedSessions.delete(sid);
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: `Session not found: ${sid}` },
+      });
+      return;
+    }
+
+    if (text.includes("FORCE_FATAL_ERROR")) {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32000, message: "Authentication required: please sign in" },
+      });
+      return;
+    }
+
+    if (text.includes("SLOW_STREAM")) {
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: sid,
+          update: {
+            sessionUpdate: "agent_thought_chunk",
+            content: { type: "text", text: "Thinking slowly..." },
+          },
+        },
+      });
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: sid,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "Partial stream content before shutdown" },
+          },
+        },
+      });
+      // Leave prompt pending until process shuts down or times out
+      return;
+    }
 
     send({
       jsonrpc: "2.0",

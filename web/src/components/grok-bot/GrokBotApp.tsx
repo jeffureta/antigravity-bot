@@ -27,6 +27,7 @@ export interface GrokBotAppProps {
   integrations?: GrokBotIntegrations;
   slots?: GrokBotSlots;
   theme?: BabyGrokBotTheme;
+  children?: React.ReactNode;
 }
 
 function GrokBotAppSurface({ className }: Pick<GrokBotAppProps, "className">) {
@@ -69,6 +70,7 @@ export function GrokBotApp({
   integrations,
   slots,
   theme,
+  children,
 }: GrokBotAppProps) {
   return (
     <GrokBotStoreProvider
@@ -80,6 +82,7 @@ export function GrokBotApp({
     >
       <GrokBotAppSurface className={className} />
       <GrokBotMobileApp />
+      {children}
     </GrokBotStoreProvider>
   );
 }

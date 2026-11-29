@@ -166,7 +166,7 @@ async function main() {
     timestampMs: now - 30_000,
     payload: {
       content:
-        "Hi! I'm **Assistant**, running on Antigravity Bot. I can write code, audit UI contrast, and read replies aloud in a robot voice.",
+        "Hi! I'm **Assistant**, running on Antigravity Bot. I can write code, audit UI contrast, and read replies aloud in a natural human browser voice.",
     },
   });
   db.updateBot("assistant", {
@@ -264,6 +264,34 @@ async function main() {
     );
 
     report.screenshots.push(await cdp.screenshot("desktop-expanded-onyx"));
+
+    // 1b. Message action bars: normal flow, clickable, and Speak omitted on user messages
+    const desktopActionsCheck = await cdp.eval(`(() => {
+      const userEntry = document.querySelector('.baby-grok-bot-entry[data-role="user"]');
+      const agentEntry = document.querySelector('.baby-grok-bot-entry[data-role="agent"]');
+      if (!userEntry || !agentEntry) return { ok: false, reason: 'missing entries' };
+      const userSpeak = userEntry.querySelector('.baby-grok-bot-message-action--speak');
+      const agentSpeak = agentEntry.querySelector('.baby-grok-bot-message-action--speak');
+      const agentToolbar = agentEntry.querySelector('.baby-grok-bot-message-actions');
+      if (!agentToolbar) return { ok: false, reason: 'missing agent toolbar' };
+      const cs = getComputedStyle(agentToolbar);
+      const btns = Array.from(agentToolbar.querySelectorAll('.baby-grok-bot-message-action'));
+      const btnHeights = btns.map(b => Math.round(b.getBoundingClientRect().height));
+      return {
+        ok: !userSpeak && Boolean(agentSpeak) && cs.position !== 'absolute' && parseFloat(cs.opacity) >= 0.6 && cs.pointerEvents === 'auto' && btnHeights.every(h => h >= 28),
+        userHasSpeak: Boolean(userSpeak),
+        agentHasSpeak: Boolean(agentSpeak),
+        position: cs.position,
+        opacity: cs.opacity,
+        pointerEvents: cs.pointerEvents,
+        btnHeights,
+      };
+    })()`);
+    recordCheck(
+      "Desktop message actions in normal flow, clickable, and Speak omitted on user messages",
+      desktopActionsCheck.ok,
+      JSON.stringify(desktopActionsCheck),
+    );
 
     // 2. Bot Switch Pin Bleed Check (Assistant vs Builder)
     const assistantBefore = await cdp.eval(`(() => {
@@ -396,11 +424,11 @@ async function main() {
     // Verify all Antigravity themes & Voice Settings render
     const settingsCheck = await cdp.eval(`(() => {
       const opts = document.querySelectorAll('.baby-grok-bot-shell [data-theme-option]').length;
-      const voiceSelect = Boolean(document.querySelector('.baby-grok-bot-shell select[aria-label="Robot voice preset"]'));
+      const voiceSelect = Boolean(document.querySelector('.baby-grok-bot-shell select[aria-label="Browser voice"]'));
       return { ok: opts === 6 && voiceSelect, opts, voiceSelect };
     })()`);
     recordCheck(
-      "Settings renders 6 Antigravity themes + Robot Voice preset",
+      "Settings renders 6 Antigravity themes + Browser Voice select",
       settingsCheck.ok,
       JSON.stringify(settingsCheck),
     );
@@ -435,10 +463,22 @@ async function main() {
 
     const mobileCheck = await cdp.eval(`(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
-      const speakBtn = Boolean(document.querySelector('.baby-grok-bot-message-action--speak'));
-      return { ok: !overflow && speakBtn, overflow, speakBtn };
+      const mobileRoot = document.querySelector('[data-grok-bot-mobile-app]');
+      const agentEntry = mobileRoot?.querySelector('.baby-grok-bot-entry[data-role="agent"]');
+      const userEntry = mobileRoot?.querySelector('.baby-grok-bot-entry[data-role="user"]');
+      const speakBtn = agentEntry?.querySelector('.baby-grok-bot-message-action--speak');
+      const copyBtn = agentEntry?.querySelector('button[aria-label="Copy message"]');
+      const moreBtn = agentEntry?.querySelector('button[aria-label="More message actions"]');
+      const userSpeak = userEntry?.querySelector('.baby-grok-bot-message-action--speak');
+      const heights = [speakBtn, copyBtn, moreBtn].filter(Boolean).map(el => Math.round(el.getBoundingClientRect().height));
+      return {
+        ok: !overflow && !userSpeak && Boolean(speakBtn) && Boolean(copyBtn) && Boolean(moreBtn) && heights.every(h => h >= 34),
+        overflow,
+        userHasSpeak: Boolean(userSpeak),
+        heights,
+      };
     })()`);
-    recordCheck("Mobile chat layout & Speak button", mobileCheck.ok, JSON.stringify(mobileCheck));
+    recordCheck("Mobile chat layout, Speak/Copy/... visibility & touch targets", mobileCheck.ok, JSON.stringify(mobileCheck));
     report.screenshots.push(await cdp.screenshot("mobile-chat-onyx"));
 
     recordCheck("Zero uncaught page/console exceptions", pageErrors.length === 0, `${pageErrors.length} errors`);

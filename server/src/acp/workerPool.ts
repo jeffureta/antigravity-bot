@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
+import { classifyTurnError } from "../../../shared/errorFormatting.js";
 import type {
   ActiveTurnSnapshot,
   BotRecord,
   SseTurnEvent,
+  TranscriptRecord,
 } from "../../../shared/types.js";
 import {
   MAX_CONCURRENT_WORKERS,
@@ -16,6 +18,12 @@ import {
   computeWorkerConfigHash,
   isAgyAuthError,
 } from "./agyProcess.js";
+import { JsonRpcError } from "./jsonRpcClient.js";
+
+export interface SyncBroadcaster {
+  publishTranscriptUpsert(entry: TranscriptRecord, syncRev: number): void;
+  publishTurnEvent(botId: string, event: SseTurnEvent, originClientId?: string): void;
+}
 
 export class LowMemoryHeadroomError extends Error {
   public readonly headroomMb: number | null;
@@ -35,12 +43,19 @@ interface ActiveTurnState {
   snapshot: ActiveTurnSnapshot;
   events: SseTurnEvent[];
   subscribers: Set<(event: SseTurnEvent) => void>;
+  thinkingEntryId: string;
+  assistantEntryId: string;
+  originClientId?: string;
+  lastFlushAt: number;
+  lastFlushedLen: number;
+  flushedShutdown: boolean;
 }
 
 export interface WorkerPoolOptions {
   db: BotDatabase;
   approvalBroker: ApprovalBroker;
   memoryGovernor: MemoryGovernor;
+  syncHub?: SyncBroadcaster;
   agyBin?: string;
   extraArgs?: string[];
   maxConcurrentWorkers?: number;
@@ -51,6 +66,7 @@ export class AgyWorkerPool {
   private readonly db: BotDatabase;
   private readonly approvalBroker: ApprovalBroker;
   private readonly memoryGovernor: MemoryGovernor;
+  private readonly syncHub?: SyncBroadcaster;
   private readonly agyBin?: string;
   private readonly extraArgs?: string[];
   private readonly maxWorkers: number;
@@ -60,11 +76,13 @@ export class AgyWorkerPool {
   private readonly idleTimers = new Map<string, NodeJS.Timeout>();
   private readonly busyBots = new Set<string>();
   private readonly activeTurns = new Map<string, ActiveTurnState>();
+  private shuttingDown = false;
 
   constructor(options: WorkerPoolOptions) {
     this.db = options.db;
     this.approvalBroker = options.approvalBroker;
     this.memoryGovernor = options.memoryGovernor;
+    this.syncHub = options.syncHub;
     this.agyBin = options.agyBin;
     this.extraArgs = options.extraArgs;
     this.maxWorkers = options.maxConcurrentWorkers ?? MAX_CONCURRENT_WORKERS;
@@ -128,20 +146,77 @@ export class AgyWorkerPool {
   }
 
   public async shutdownAll(): Promise<void> {
+    this.shuttingDown = true;
     for (const timer of this.idleTimers.values()) {
       clearTimeout(timer);
     }
     this.idleTimers.clear();
+
+    // Flush all active streaming turns to SQLite before tearing down processes
+    for (const turnState of this.activeTurns.values()) {
+      this.flushPartialTurn(turnState, true);
+    }
 
     const list = [...this.workers.values()];
     this.workers.clear();
     await Promise.all(list.map((w) => w.shutdown()));
   }
 
+  private persistAndBroadcast(entry: TranscriptRecord): void {
+    const result = this.db.upsertTranscriptEntry(entry);
+    const syncRev =
+      typeof result === "number" ? result : (this.db as { getSyncRev?: () => number }).getSyncRev?.() ?? 0;
+    this.syncHub?.publishTranscriptUpsert(entry, syncRev);
+  }
+
+  private flushPartialTurn(turnState: ActiveTurnState, interrupted: boolean): void {
+    const { snapshot } = turnState;
+    if (interrupted) {
+      turnState.flushedShutdown = true;
+    }
+
+    if (snapshot.thinkingText) {
+      this.persistAndBroadcast({
+        id: turnState.thinkingEntryId,
+        botId: snapshot.botId,
+        kind: "thinking",
+        timestampMs: snapshot.startedAt,
+        payload: {
+          text: snapshot.thinkingText,
+          status: interrupted ? "stopped" : snapshot.thinkingDone ? "complete" : "thinking",
+        },
+      });
+    }
+
+    if (snapshot.outputText) {
+      this.persistAndBroadcast({
+        id: turnState.assistantEntryId,
+        botId: snapshot.botId,
+        kind: "send-message",
+        timestampMs: Date.now(),
+        payload: {
+          content: snapshot.outputText,
+          streaming: !interrupted,
+          ...(interrupted ? { interrupted: true } : {}),
+        },
+      });
+      if (interrupted) {
+        this.db.updateBot(snapshot.botId, {
+          lastEntryText: snapshot.outputText.replace(/\s+/g, " ").trim().slice(0, 120),
+          lastActivityAt: Date.now(),
+        });
+      }
+    }
+
+    turnState.lastFlushAt = Date.now();
+    turnState.lastFlushedLen = snapshot.outputText.length;
+  }
+
   public async runTurn(
     bot: BotRecord,
     userText: string,
     onEvent: (event: SseTurnEvent) => void,
+    options?: { originClientId?: string },
   ): Promise<void> {
     if (this.busyBots.has(bot.id)) {
       throw new Error(`Bot "${bot.name}" already has an active turn in progress.`);
@@ -150,10 +225,11 @@ export class AgyWorkerPool {
     this.clearIdleTimer(bot.id);
     this.busyBots.add(bot.id);
 
+    const turnId = `turn-${crypto.randomUUID()}`;
     const turnState: ActiveTurnState = {
       snapshot: {
         botId: bot.id,
-        turnId: `turn-${crypto.randomUUID()}`,
+        turnId,
         startedAt: Date.now(),
         thinkingText: "",
         thinkingDone: false,
@@ -163,6 +239,12 @@ export class AgyWorkerPool {
       },
       events: [],
       subscribers: new Set([onEvent]),
+      thinkingEntryId: `th-${turnId}`,
+      assistantEntryId: `msg-${turnId}`,
+      originClientId: options?.originClientId,
+      lastFlushAt: Date.now(),
+      lastFlushedLen: 0,
+      flushedShutdown: false,
     };
     this.activeTurns.set(bot.id, turnState);
 
@@ -176,16 +258,26 @@ export class AgyWorkerPool {
           // Ignore broken subscriber
         }
       }
+      this.syncHub?.publishTurnEvent(bot.id, event, turnState.originClientId);
+
+      // Periodic throttled incremental flush for resilience during updates/crashes
+      const now = Date.now();
+      if (
+        event.type === "text-delta" &&
+        (now - turnState.lastFlushAt >= 500 ||
+          turnState.snapshot.outputText.length - turnState.lastFlushedLen >= 256)
+      ) {
+        this.flushPartialTurn(turnState, false);
+      }
     };
 
     try {
       const worker = await this.acquireWorker(bot);
       const { finalText, sessionId } = await worker.runTurn(userText, broadcast);
 
-      if (turnState.snapshot.thinkingText && !turnState.snapshot.thinkingDone) {
-        const thoughtId = `th-${Date.now().toString(36)}`;
-        this.db.upsertTranscriptEntry({
-          id: thoughtId,
+      if (turnState.snapshot.thinkingText) {
+        this.persistAndBroadcast({
+          id: turnState.thinkingEntryId,
           botId: bot.id,
           kind: "thinking",
           timestampMs: turnState.snapshot.startedAt,
@@ -197,15 +289,17 @@ export class AgyWorkerPool {
       }
 
       if (finalText) {
-        this.db.upsertTranscriptEntry({
-          id: `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        const assistantEntry: TranscriptRecord = {
+          id: turnState.assistantEntryId,
           botId: bot.id,
           kind: "send-message",
           timestampMs: Date.now(),
           payload: {
             content: finalText,
+            streaming: false,
           },
-        });
+        };
+        this.persistAndBroadcast(assistantEntry);
         this.db.updateBot(bot.id, {
           lastEntryText: finalText.replace(/\s+/g, " ").trim().slice(0, 120),
           lastActivityAt: Date.now(),
@@ -214,14 +308,47 @@ export class AgyWorkerPool {
 
       broadcast({ type: "done", content: finalText, acpSessionId: sessionId });
     } catch (err) {
+      if (this.shuttingDown && turnState.flushedShutdown) {
+        return;
+      }
+
+      const worker = this.workers.get(bot.id);
+      const rpcInfo = worker?.getLastRpcPhase() ?? { phase: "workerPool/runTurn", rpcMethod: null };
       const authRequired = isAgyAuthError(err);
       const code =
         err instanceof LowMemoryHeadroomError ? "E_LOW_MEMORY_HEADROOM" : undefined;
+      const rawMessage = err instanceof Error ? err.message : String(err);
+
+      const structured = classifyTurnError({
+        message: rawMessage,
+        botId: bot.id,
+        sessionId: worker?.sessionId ?? bot.antigravity.acpSessionId,
+        phase: rpcInfo.phase,
+        rpcMethod: rpcInfo.rpcMethod,
+        rpcCode: err instanceof JsonRpcError ? err.code : null,
+        code,
+        stderrTail: worker?.getStderrTail() ?? null,
+        authRequired,
+      });
+
+      const errorEntryId = `err-${turnId}`;
+      this.persistAndBroadcast({
+        id: errorEntryId,
+        botId: bot.id,
+        kind: "error",
+        timestampMs: Date.now(),
+        payload: {
+          structured,
+        },
+      });
+
       broadcast({
         type: "error",
-        code,
-        authRequired,
-        message: err instanceof Error ? err.message : String(err),
+        entryId: errorEntryId,
+        code: structured.code,
+        authRequired: Boolean(structured.authRequired),
+        message: rawMessage,
+        structured,
       });
     } finally {
       this.busyBots.delete(bot.id);
@@ -269,7 +396,7 @@ export class AgyWorkerPool {
         this.db.updateBot(botId, { antigravity: { acpSessionId: sessionId } });
       },
       onPersistTranscriptEntry: (entry) => {
-        this.db.upsertTranscriptEntry(entry);
+        this.persistAndBroadcast(entry);
       },
     });
 
@@ -301,7 +428,7 @@ export class AgyWorkerPool {
 
   private scheduleIdleReap(botId: string): void {
     this.clearIdleTimer(botId);
-    if (this.idleTimeoutMs <= 0) return;
+    if (this.idleTimeoutMs <= 0 || this.shuttingDown) return;
 
     const timer = setTimeout(() => {
       this.idleTimers.delete(botId);

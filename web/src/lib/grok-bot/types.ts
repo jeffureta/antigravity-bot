@@ -3,6 +3,9 @@ import type {
   AntigravityBotConfig,
   ApprovalDecision,
   ApprovalOption,
+  StructuredTurnError,
+  SyncDeltaResponse,
+  SyncStreamEvent,
 } from "../../../../shared/types";
 import type { AgentHue, BabyGrokBotTheme } from "../types";
 import type { AvatarShape } from "./avatarShapes";
@@ -308,12 +311,14 @@ export type GrokBotReplyStreamEvent =
       entryId: string;
       decision: ApprovalDecision;
     }
+  | { type: "error"; entryId?: string; error: StructuredTurnError }
   | { type: "done"; content?: string; acpSessionId?: string | null };
 
 export interface GrokBotReplyStreamInput {
   agentId: string;
   conversationId: string;
   message: GrokBotOutgoingMessage;
+  clientMessageId?: string;
   signal: AbortSignal;
 }
 
@@ -399,6 +404,14 @@ export interface TranscriptTextEntry extends BaseEntry {
   author?: string;
   content: string;
   attachments?: GrokBotMessageAttachment[];
+  deliveryStatus?: "sending" | "sent" | "failed";
+  deliveryError?: string;
+}
+
+export interface TranscriptErrorEntry extends BaseEntry {
+  kind: "error";
+  error: StructuredTurnError;
+  failedMessageText?: string;
 }
 export type TranscriptThinkingStatus = "thinking" | "complete" | "stopped";
 export interface TranscriptThinkingEntry extends BaseEntry {
@@ -500,7 +513,8 @@ export type GrokBotTranscriptEntry =
   | TranscriptPullRequestEntry
   | TranscriptOutboundMessageEntry
   | TranscriptToolCallEntry
-  | TranscriptApprovalEntry;
+  | TranscriptApprovalEntry
+  | TranscriptErrorEntry;
 
 export interface GrokBotAgentContent {
   agent: GrokBotAgent;
@@ -707,6 +721,13 @@ export interface GrokBotActions {
     content: GrokBotContent,
     activeAgentId?: string,
   ): void;
+  retryMessage(agentId: string, entryId: string): void;
+  dismissFailedMessage(agentId: string, entryId: string): void;
+  applySyncDelta(
+    delta: SyncDeltaResponse,
+    pendingByBot?: Record<string, import("../storage/localDb").PendingMessageRecord[]>,
+  ): void;
+  applyLiveSyncEvent(event: SyncStreamEvent): void;
 }
 export interface GrokBotStoreValue {
   state: GrokBotState;

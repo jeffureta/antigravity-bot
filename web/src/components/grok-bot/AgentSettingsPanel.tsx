@@ -11,10 +11,9 @@ import type {
 } from "../../lib/grok-bot/types";
 import { ANTIGRAVITY_THEMES } from "../../lib/theme";
 import {
-  ROBOT_VOICE_OPTIONS,
-  robotSpeechEngine,
-  useRobotSpeech,
-} from "../../lib/voice/robotSpeechEngine";
+  browserSpeechEngine,
+  useBrowserSpeech,
+} from "../../lib/voice/browserSpeechEngine";
 import { PRODUCT_AVATAR_SHAPES } from "../../lib/grok-bot/avatarShapes";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 import { GroupMembersEditor } from "./GroupMembersEditor";
@@ -126,7 +125,12 @@ export function AgentSettingsPanel({
   onOpenComputer,
 }: AgentSettingsPanelProps) {
   const { state, actions } = useGrokBotStore();
-  const { settings: voiceSettings, playback: voicePlayback } = useRobotSpeech();
+  const {
+    supported: voiceSupported,
+    voices: browserVoices,
+    settings: voiceSettings,
+    playback: voicePlayback,
+  } = useBrowserSpeech();
   const activeConversation = state.agents.find(
     (candidate) => candidate.id === state.activeAgentId,
   );
@@ -384,22 +388,24 @@ export function AgentSettingsPanel({
 
       <Section
         title="Voice (Read Out Loud)"
-        description="Synthetic robotic speech powered by your Mac & Web Audio."
+        description="Natural human speech powered by your browser's built-in voices."
       >
         <label className="baby-grok-bot-settings-field">
-          <span>Robot voice preset</span>
+          <span>Browser voice</span>
           <select
-            aria-label="Robot voice preset"
+            aria-label="Browser voice"
+            disabled={!voiceSupported}
             onChange={(event) =>
-              robotSpeechEngine.updateSettings({
-                preset: event.target.value as typeof voiceSettings.preset,
+              browserSpeechEngine.updateSettings({
+                voiceURI: event.target.value,
               })
             }
-            value={voiceSettings.preset}
+            value={voiceSettings.voiceURI}
           >
-            {ROBOT_VOICE_OPTIONS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
+            <option value="auto">Auto (Best Natural Voice)</option>
+            {browserVoices.map((voice) => (
+              <option key={voice.voiceURI} value={voice.voiceURI}>
+                {voice.name} ({voice.lang})
               </option>
             ))}
           </select>
@@ -412,7 +418,7 @@ export function AgentSettingsPanel({
             max={1.5}
             min={0.75}
             onChange={(event) =>
-              robotSpeechEngine.updateSettings({
+              browserSpeechEngine.updateSettings({
                 rate: Number(event.target.value),
               })
             }
@@ -435,7 +441,7 @@ export function AgentSettingsPanel({
             checked={voiceSettings.autoRead}
             label="Auto-read new replies"
             onChange={(checked) =>
-              robotSpeechEngine.updateSettings({ autoRead: checked })
+              browserSpeechEngine.updateSettings({ autoRead: checked })
             }
           />
         </div>
@@ -443,17 +449,18 @@ export function AgentSettingsPanel({
         <div className="baby-grok-bot-settings-actions">
           <button
             className="baby-grok-bot-settings-save"
+            disabled={!voiceSupported}
             onClick={() => {
               if (
                 voicePlayback.status !== "idle" &&
                 voicePlayback.speakingEntryId === "voice-test"
               ) {
-                robotSpeechEngine.stop();
+                browserSpeechEngine.stop();
               } else {
-                void robotSpeechEngine.speak({
+                void browserSpeechEngine.speak({
                   entryId: "voice-test",
                   agentId: agent.id,
-                  text: `Greetings human. I am ${agent.name}, running on Antigravity Bot.`,
+                  text: `Hi! I'm ${agent.name}, ready to help.`,
                 });
               }
             }}
@@ -464,6 +471,11 @@ export function AgentSettingsPanel({
               ? "Stop Test"
               : "Test Voice"}
           </button>
+          {!voiceSupported ? (
+            <span className="text-[11px] text-[color:var(--cursor-text-tertiary)]">
+              Browser text-to-speech unavailable
+            </span>
+          ) : null}
         </div>
       </Section>
 

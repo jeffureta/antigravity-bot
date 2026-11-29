@@ -19,6 +19,7 @@ import {
   useActiveAgent,
   useGrokBotActions,
 } from "../../lib/grok-bot/store";
+import { localDb } from "../../lib/storage/localDb";
 import { AgentAvatar } from "./AgentAvatar";
 import {
   AttachmentMenu,
@@ -171,6 +172,25 @@ export function MobileComposer({
     setComposerHeight(nextHeight);
   };
 
+  const draftTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!agentId || !field) return;
+    let cancelled = false;
+    void localDb.getDraft(agentId).then((savedDraft) => {
+      if (cancelled || !fieldRef.current) return;
+      if (!readComposerText(fieldRef.current) && savedDraft) {
+        fieldRef.current.textContent = savedDraft;
+        setEmpty(false);
+        resizeComposer();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId]);
+
   const updateComposerState = () => {
     const field = fieldRef.current;
     if (!field) return;
@@ -183,8 +203,16 @@ export function MobileComposer({
       setHighlightedIndex(0);
     }
 
-    setEmpty(readComposerText(field).trim().length === 0);
+    const text = readComposerText(field);
+    setEmpty(text.trim().length === 0);
     resizeComposer();
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = null;
+      void localDb.saveDraft(agentId, text);
+    }, 150);
   };
 
   const insertMention = (agent: GrokBotAgent) => {
@@ -276,6 +304,11 @@ export function MobileComposer({
     } else {
       actions.sendMessage(outgoing);
     }
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    void localDb.clearDraft(agentId);
 
     field.replaceChildren();
     clearAttachments();

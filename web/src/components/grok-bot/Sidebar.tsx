@@ -7,7 +7,7 @@ import type {
 } from "react";
 import { FEATURES } from "../../config/featureFlags";
 import { useGrokBotSlots, useGrokBotStore } from "../../lib/grok-bot/store";
-import { useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
+import { useBrowserSpeech } from "../../lib/voice/browserSpeechEngine";
 import {
   openAgentContextMenu,
   openAgentContextMenuFromKeyboard,
@@ -248,7 +248,7 @@ function NewConversationMenu({
 export function Sidebar() {
   const store = useGrokBotStore();
   const slots = useGrokBotSlots();
-  const { playback } = useRobotSpeech();
+  const { playback } = useBrowserSpeech();
   const { state, actions } = store;
   const [query, setQuery] = useState("");
   const [newMenuOpen, setNewMenuOpen] = useState(false);
