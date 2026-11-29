@@ -27,19 +27,12 @@ export interface MobileChatListProps {
   onOpenCreate?: () => void;
   onOpenCompose?: () => void;
   onOpenSettings?: () => void;
-  onQuickPrompt?: (agentId: string, prompt: string) => void;
   onOpenMenu?: (menu: GrokBotContextMenuState) => void;
   isDark?: boolean;
   onToggleTheme?: () => void;
   animatedPinned?: boolean;
   activeAgentId?: string;
 }
-
-const HOME_QUICK_STARTERS = [
-  "Summarize my priorities for today",
-  "Research a topic and compare options",
-  "Help me debug or build a feature",
-] as const;
 
 const dayStart = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -381,7 +374,6 @@ export function MobileChatList({
   onOpenCreate,
   onOpenCompose,
   onOpenSettings,
-  onQuickPrompt,
   onOpenMenu,
   isDark = false,
   onToggleTheme,
@@ -413,10 +405,6 @@ export function MobileChatList({
 
   const openCreate = onOpenCreate ?? onOpenCompose;
   const openMenu = onOpenMenu ?? NOOP_MENU;
-  const quickTargetAgent =
-    pinnedAgents[0] ??
-    orderedAgents.find((a) => a.id === activeAgentId) ??
-    orderedAgents[0];
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -537,55 +525,6 @@ export function MobileChatList({
               ? `No bots match "${searchQuery.trim()}".`
               : "No agents yet."}
           </p>
-        ) : null}
-
-        {!searchOpen ? (
-          <section
-            aria-label="Quick Start"
-            className="baby-grok-bot-mobile-quickstart mt-auto pt-5"
-          >
-            <div className="rounded-2xl border border-[var(--grok-bot-border-default)] bg-[var(--grok-bot-bg-card)] p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[12px] font-semibold tracking-wide text-[color:var(--cursor-text-secondary)] uppercase">
-                  Quick Start
-                </h2>
-                {quickTargetAgent ? (
-                  <span className="text-[11px] text-[color:var(--cursor-text-tertiary)]">
-                    with {quickTargetAgent.name}
-                  </span>
-                ) : null}
-              </div>
-
-              {quickTargetAgent && onQuickPrompt ? (
-                <div className="mt-2.5 flex flex-col gap-2">
-                  {HOME_QUICK_STARTERS.map((prompt) => (
-                    <button
-                      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[var(--grok-bot-border-default)] bg-[var(--grok-bot-bg-elevated)] px-3.5 py-2.5 text-left text-[13px] font-medium text-[color:var(--cursor-text-primary)] transition hover:bg-[var(--grok-bot-bg-hover)] active:scale-[0.99]"
-                      key={prompt}
-                      onClick={() => onQuickPrompt(quickTargetAgent.id, prompt)}
-                      type="button"
-                    >
-                      <span className="min-w-0 flex-1 truncate">{prompt}</span>
-                      <GrokBotIcon
-                        className="shrink-0 text-[color:var(--cursor-text-tertiary)]"
-                        name="arrow-right-up"
-                        size={14}
-                      />
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-
-              <button
-                className="mt-2.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--grok-bot-border-default)] px-3.5 py-2.5 text-[13px] font-medium text-[color:var(--cursor-text-secondary)] transition hover:bg-[var(--grok-bot-bg-hover)] hover:text-[color:var(--cursor-text-primary)]"
-                onClick={openCreate}
-                type="button"
-              >
-                <GrokBotIcon name="plus" size={15} />
-                <span>Create a new bot</span>
-              </button>
-            </div>
-          </section>
         ) : null}
       </div>
 

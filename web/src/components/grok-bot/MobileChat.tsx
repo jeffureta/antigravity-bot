@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import type {
   GrokBotAgent,
   GrokBotTranscriptEntry,
@@ -23,29 +23,6 @@ export interface MobileChatProps {
   onConsumePrefill?: () => void;
 }
 
-function getStarterPrompts(agent: GrokBotAgent): string[] {
-  const lower = `${agent.name} ${agent.title ?? ""}`.toLowerCase();
-  if (lower.includes("build") || lower.includes("engineer")) {
-    return [
-      "Audit this repo for bugs or layout issues",
-      "Write a failing test first for a new feature",
-      "Explain the architecture of this module",
-    ];
-  }
-  if (lower.includes("research")) {
-    return [
-      "Compare the top 3 approaches with pros and cons",
-      "Summarize the key findings in bullet points",
-      "Check what changed in the latest version",
-    ];
-  }
-  return [
-    "Summarize my priorities for today",
-    "Help me draft a clear, concise plan",
-    "Brainstorm solutions to a tricky problem",
-  ];
-}
-
 export function MobileChat({
   agent,
   agents,
@@ -60,7 +37,6 @@ export function MobileChat({
   const { connectionState, onRetry } = useSyncStatus();
   const { playback } = useBrowserSpeech();
   const [localPrefill, setLocalPrefill] = useState<{ id: number; text: string } | null>(null);
-  const prefillIdRef = useRef(1);
 
   const isSpeaking =
     playback.status === "speaking" && playback.speakingAgentId === agent.id;
@@ -90,29 +66,8 @@ export function MobileChat({
         {displayTitle}
       </h2>
       <p className="mt-1 max-w-xs text-[13px] leading-[18px] text-[color:var(--cursor-text-secondary)]">
-        {agent.description || agent.title || "Ready whenever you are. Pick a starter or type below."}
+        {agent.description || agent.title || "Ready whenever you are. Type a message below to start."}
       </p>
-
-      <div className="mt-5 flex w-full flex-col gap-2">
-        {getStarterPrompts(agent).map((prompt) => (
-          <button
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-2xl border border-[var(--grok-bot-border-default)] bg-[var(--grok-bot-bg-elevated)] px-3.5 py-2.5 text-left text-[13px] font-medium text-[color:var(--cursor-text-primary)] transition hover:bg-[var(--grok-bot-bg-hover)] active:scale-[0.99]"
-            key={prompt}
-            onClick={() => {
-              prefillIdRef.current += 1;
-              setLocalPrefill({ id: prefillIdRef.current, text: prompt });
-            }}
-            type="button"
-          >
-            <span className="min-w-0 flex-1">{prompt}</span>
-            <GrokBotIcon
-              className="shrink-0 text-[color:var(--cursor-text-tertiary)]"
-              name="arrow-right-up"
-              size={14}
-            />
-          </button>
-        ))}
-      </div>
     </div>
   );
 
