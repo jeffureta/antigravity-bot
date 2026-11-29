@@ -143,6 +143,7 @@ export function getLanEndpoints(
     overrideHost?: string;
     interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]>;
     tailscaleUrl?: string | null;
+    publicUrl?: string | null;
   } = {},
 ): LanEndpoints {
   let localHostName = os.hostname().replace(/\.local$/, "");
@@ -173,6 +174,7 @@ export function getLanEndpoints(
     mDnsUrl,
     ipUrl,
     tailscaleUrl,
+    publicUrl: options.publicUrl ?? null,
     pairingUrl,
   };
 }

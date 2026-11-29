@@ -7,6 +7,12 @@ import type {
   AuthStatusResponse,
   DaemonHealth,
   PairingInfoResponse,
+  PushNotifyRequest,
+  PushNotifyResponse,
+  PushStatusResponse,
+  PushSubscriptionInput,
+  SiriAskRequest,
+  SiriSetupInfo,
   SseTurnEvent,
   SyncDeltaResponse,
   SyncStreamEvent,
@@ -27,6 +33,16 @@ import {
 } from "../config.js";
 import type { BotDatabase } from "../db/database.js";
 import { getLanEndpoints } from "../network/lanInfo.js";
+import { WebPushService } from "../push/webPush.js";
+import {
+  generateAskAntigravityShortcutXml,
+  generateAskGeminiShortcutXml,
+  generateChatLoopShortcutXml,
+  materializeShortcutFile,
+} from "../siri/shortcutBuilder.js";
+import { SiriBridgeService, SIRI_BOT_ID } from "../siri/siriBridge.js";
+import { SiriRateLimiter } from "../siri/siriRateLimit.js";
+import { loadTunnelConfig, saveTunnelConfig } from "../service/cloudflared.js";
 import { SyncHub } from "../sync/syncHub.js";
 
 const MIME_TYPES: Record<string, string> = {
@@ -52,8 +68,12 @@ export interface AppServerDeps {
   modelCatalog: ModelCatalogService;
   memoryGovernor: MemoryGovernor;
   syncHub?: SyncHub;
+  pushService?: WebPushService;
+  siriBridge?: SiriBridgeService;
+  rateLimiter?: SiriRateLimiter;
   port: number;
   webDistDir?: string;
+  keepAwakeActive?: boolean;
 }
 
 function sendJson(
@@ -72,6 +92,10 @@ function sendJson(
 }
 
 function getClientIp(req: IncomingMessage): string {
+  const cfIp = req.headers["cf-connecting-ip"];
+  if (typeof cfIp === "string" && cfIp.trim()) {
+    return cfIp.trim();
+  }
   const forwarded = req.headers["x-forwarded-for"];
   if (typeof forwarded === "string" && forwarded.trim()) {
     return forwarded.split(",")[0].trim();
@@ -136,7 +160,15 @@ export function createAppServer(deps: AppServerDeps): http.Server {
   const webDistDir = deps.webDistDir ?? WEB_DIST_DIR;
   const syncHub = deps.syncHub ?? new SyncHub(() => deps.db.getSyncRev());
   syncHub.setSyncRevReader(() => deps.db.getSyncRev());
-  const resolvedDeps = { ...deps, syncHub };
+  const pushService = deps.pushService ?? new WebPushService({ db: deps.db });
+  const siriBridge = deps.siriBridge ?? new SiriBridgeService({
+    db: deps.db,
+    workerPool: deps.workerPool,
+    approvalBroker: deps.approvalBroker,
+    pushService,
+  });
+  const rateLimiter = deps.rateLimiter ?? new SiriRateLimiter();
+  const resolvedDeps = { ...deps, syncHub, pushService, siriBridge, rateLimiter };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -176,7 +208,12 @@ async function handleApiRequest(
   method: string,
   pathname: string,
   url: URL,
-  deps: AppServerDeps & { syncHub: SyncHub },
+  deps: AppServerDeps & {
+    syncHub: SyncHub;
+    pushService: WebPushService;
+    siriBridge: SiriBridgeService;
+    rateLimiter: SiriRateLimiter;
+  },
   startedAt: number,
 ): Promise<void> {
   const { db, auth, workerPool, approvalBroker, modelCatalog, memoryGovernor, syncHub, port } =
@@ -186,10 +223,12 @@ async function handleApiRequest(
   if (method === "GET" && pathname === "/api/auth/status") {
     const status = auth.validateRequest(req);
     const endpoints = getLanEndpoints(port, auth.getCredentials().bootstrapToken);
+    const tunnelCfg = loadTunnelConfig();
     const body: AuthStatusResponse = {
       authenticated: status.authenticated,
       isLocalhost: status.isLocalhost,
       tailscaleUrl: endpoints.tailscaleUrl,
+      publicUrl: tunnelCfg.publicUrl,
     };
     sendJson(res, 200, body);
     return;
@@ -211,6 +250,151 @@ async function handleApiRequest(
     const cookieHeader = auth.buildSetCookieHeader(result.cookieValue, req);
     sendJson(res, 200, { ok: true }, { "Set-Cookie": cookieHeader });
     return;
+  }
+
+  // Siri Voice API routes (Protected by siriToken Bearer or localhost or PWA cookie + rate limiter)
+  const clientIp = getClientIp(req);
+  if (pathname.startsWith("/api/siri/")) {
+    if (pathname === "/api/siri/ask" && method === "POST") {
+      const siriAuth = auth.validateSiriBearer(req, clientIp);
+      if (!siriAuth.authenticated) {
+        sendJson(res, 401, { error: "Siri Bearer authorization required" });
+        return;
+      }
+      const limit = deps.rateLimiter?.checkLimit(clientIp);
+      if (limit?.limited) {
+        sendJson(res, 429, { error: "Siri rate limit exceeded", retryAfterSec: limit.retryAfterSec });
+        return;
+      }
+      const body = await readJsonBody<SiriAskRequest>(req);
+      const answer = await deps.siriBridge.handleAsk(body);
+      sendJson(res, 200, answer);
+      return;
+    }
+
+    if (pathname === "/api/siri/status" && method === "GET") {
+      const siriAuth = auth.validateSiriBearer(req, clientIp);
+      if (!siriAuth.authenticated) {
+        sendJson(res, 401, { error: "Siri Bearer authorization required" });
+        return;
+      }
+      const botId = url.searchParams.get("botId") ?? undefined;
+      const status = deps.siriBridge.handleStatus(botId);
+      sendJson(res, 200, status);
+      return;
+    }
+
+    // Localhost only for setup, config patch, token rotate
+    if (pathname === "/api/siri/setup" && method === "GET") {
+      if (!isDirectLocalhostRequest(req)) {
+        sendJson(res, 403, { error: "Siri setup details are only visible on localhost" });
+        return;
+      }
+      const siriToken = auth.getSiriToken();
+      const tunnelCfg = loadTunnelConfig();
+      const endpoints = getLanEndpoints(port, auth.getCredentials().bootstrapToken);
+      const publicUrl = tunnelCfg.publicUrl;
+      const preferredBaseUrl = publicUrl ?? endpoints.tailscaleUrl ?? endpoints.ipUrl;
+
+      const setupInfo: SiriSetupInfo = {
+        siriToken,
+        publicUrl,
+        preferredBaseUrl,
+        endpoints: {
+          askUrl: `${preferredBaseUrl}/api/siri/ask`,
+          statusUrl: `${preferredBaseUrl}/api/siri/status`,
+          pwaUrl: `${preferredBaseUrl}/`,
+        },
+        geminiFallbackModel: "gemini-3.8-flash",
+        siriBotId: SIRI_BOT_ID,
+        shortcuts: [
+          {
+            slug: "ask-antigravity",
+            name: "Ask Antigravity",
+            description: "Primary Antigravity ACP on Mac with automatic Gemini fallback when Mac is asleep",
+            downloadUrl: `/api/siri/shortcuts/ask-antigravity.shortcut`,
+          },
+          {
+            slug: "ask-gemini",
+            name: "Ask Gemini",
+            description: "Ultra-fast direct Q&A via gemini-3.8-flash without waking Mac ACP workers",
+            downloadUrl: `/api/siri/shortcuts/ask-gemini.shortcut`,
+          },
+          {
+            slug: "chat-with-antigravity",
+            name: "Chat with Antigravity",
+            description: "Hands-free conversational loop for Antigravity with offline Gemini fallback",
+            downloadUrl: `/api/siri/shortcuts/chat-with-antigravity.shortcut`,
+          },
+        ],
+        signingSupported: process.platform === "darwin",
+      };
+      sendJson(res, 200, setupInfo);
+      return;
+    }
+
+    if (pathname === "/api/siri/config" && method === "PATCH") {
+      if (!isDirectLocalhostRequest(req)) {
+        sendJson(res, 403, { error: "Only localhost can modify Siri config" });
+        return;
+      }
+      const body = await readJsonBody<{ publicUrl?: string | null }>(req);
+      const cfg = loadTunnelConfig();
+      cfg.publicUrl = body.publicUrl ? body.publicUrl.trim().replace(/\/+$/, "") : null;
+      saveTunnelConfig(cfg);
+      sendJson(res, 200, { ok: true, config: cfg });
+      return;
+    }
+
+    if (pathname === "/api/siri/token/rotate" && method === "POST") {
+      if (!isDirectLocalhostRequest(req)) {
+        sendJson(res, 403, { error: "Only localhost can rotate Siri token" });
+        return;
+      }
+      const nextToken = auth.rotateSiriToken();
+      sendJson(res, 200, { ok: true, siriToken: nextToken });
+      return;
+    }
+
+    const shortcutMatch = pathname.match(/^\/api\/siri\/shortcuts\/([a-z-]+)\.shortcut$/);
+    if (shortcutMatch && method === "GET") {
+      const siriAuth = auth.validateSiriBearer(req, clientIp);
+      if (!siriAuth.authenticated && !isDirectLocalhostRequest(req)) {
+        sendJson(res, 401, { error: "Authentication required to download shortcuts" });
+        return;
+      }
+      const slug = shortcutMatch[1];
+      const tunnelCfg = loadTunnelConfig();
+      const endpoints = getLanEndpoints(port, auth.getCredentials().bootstrapToken);
+      const baseUrl = tunnelCfg.publicUrl ?? endpoints.tailscaleUrl ?? endpoints.ipUrl;
+      const siriToken = auth.getSiriToken();
+
+      let xml = "";
+      let filename = "Shortcut.shortcut";
+      if (slug === "ask-antigravity") {
+        xml = generateAskAntigravityShortcutXml({ baseUrl, siriToken });
+        filename = "Ask Antigravity.shortcut";
+      } else if (slug === "ask-gemini") {
+        xml = generateAskGeminiShortcutXml();
+        filename = "Ask Gemini.shortcut";
+      } else if (slug === "chat-with-antigravity") {
+        xml = generateChatLoopShortcutXml({ baseUrl, siriToken });
+        filename = "Chat with Antigravity.shortcut";
+      } else {
+        sendJson(res, 404, { error: "Shortcut not found" });
+        return;
+      }
+
+      const materialized = await materializeShortcutFile(xml);
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}"`,
+        "Content-Length": materialized.data.length,
+        "Cache-Control": "no-store",
+      });
+      res.end(materialized.data);
+      return;
+    }
   }
 
   // Enforce authentication for all remaining /api/* routes
@@ -261,6 +445,7 @@ async function handleApiRequest(
       workerIdleTimeoutMs: WORKER_IDLE_TIMEOUT_MS,
       memoryHeadroomMb: memCheck.headroomMb,
       minMemoryHeadroomMb: memCheck.minHeadroomMb,
+      keepAwakeActive: deps.keepAwakeActive,
     };
     sendJson(res, 200, health);
     return;
@@ -596,6 +781,57 @@ async function handleApiRequest(
       return;
     }
     sendJson(res, 200, { ok: true, decision: resolved.decision });
+    return;
+  }
+
+  // 10. Native iOS Web Push Subscriptions & Notifications
+  if (method === "GET" && pathname === "/api/push/status") {
+    const subs = db.listPushSubscriptions();
+    const body: PushStatusResponse = {
+      enabled: true,
+      hasSubscriptions: subs.length > 0,
+      subscriptionCount: subs.length,
+      vapidPublicKey: deps.pushService.getPublicKey(),
+    };
+    sendJson(res, 200, body);
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/push/subscribe") {
+    const body = await readJsonBody<PushSubscriptionInput>(req);
+    if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
+      sendJson(res, 400, { error: "Invalid push subscription object" });
+      return;
+    }
+    const rec = db.upsertPushSubscription(body);
+    sendJson(res, 200, { ok: true, subscription: rec });
+    return;
+  }
+
+  if (method === "DELETE" && pathname === "/api/push/subscribe") {
+    const body = await readJsonBody<{ endpoint?: string }>(req);
+    if (body.endpoint) {
+      db.deletePushSubscription(body.endpoint);
+    }
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/push/notify") {
+    // Only direct localhost OR authenticated PWA cookie can trigger manual push (never plain siriToken)
+    const isLocalhost = isDirectLocalhostRequest(req);
+    const pwaAuth = auth.validateRequest(req);
+    if (!isLocalhost && !pwaAuth.authenticated) {
+      sendJson(res, 403, { error: "Only localhost or authenticated web sessions can broadcast push notifications" });
+      return;
+    }
+    const body = await readJsonBody<PushNotifyRequest>(req);
+    if (!body.title || !body.body) {
+      sendJson(res, 400, { error: "title and body are required" });
+      return;
+    }
+    const result = await deps.pushService.notifyAll(body);
+    sendJson(res, 200, result);
     return;
   }
 

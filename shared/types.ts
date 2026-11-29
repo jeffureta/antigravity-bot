@@ -189,6 +189,7 @@ export interface LanEndpoints {
   mDnsUrl: string;
   ipUrl: string;
   tailscaleUrl: string | null;
+  publicUrl: string | null;
   pairingUrl: string;
 }
 
@@ -203,16 +204,153 @@ export interface DaemonHealth {
   workerIdleTimeoutMs: number;
   memoryHeadroomMb: number | null;
   minMemoryHeadroomMb: number;
+  keepAwakeActive?: boolean;
 }
 
 export interface AuthStatusResponse {
   authenticated: boolean;
   isLocalhost: boolean;
   tailscaleUrl: string | null;
+  publicUrl: string | null;
 }
 
 export interface PairingInfoResponse {
   pin: string;
   bootstrapToken: string;
   endpoints: LanEndpoints;
+}
+
+export type SiriTurnStatus =
+  | "completed"
+  | "pending"
+  | "needs_approval"
+  | "command"
+  | "error";
+
+export interface SiriAskRequest {
+  prompt: string;
+  botId?: string;
+  newSession?: boolean;
+  timeoutMs?: number;
+  maxSpeechChars?: number;
+}
+
+export interface SiriAskResponse {
+  ok: boolean;
+  status: SiriTurnStatus;
+  speech: string;
+  fullText: string;
+  truncated: boolean;
+  botId: string;
+  botName: string;
+  turnId?: string;
+  approvalId?: string;
+  source: "antigravity" | "system";
+  pwaUrl?: string;
+  errorCode?: string;
+}
+
+export interface SiriStatusResponse {
+  ok: boolean;
+  botId: string;
+  botName: string;
+  busy: boolean;
+  pendingApproval: {
+    approvalId: string;
+    toolTitle: string;
+  } | null;
+  speech: string;
+  lastAnswer: string | null;
+  updatedAt: number | null;
+}
+
+export interface SiriShortcutMeta {
+  slug: "ask-antigravity" | "ask-gemini" | "chat-with-antigravity";
+  name: string;
+  description: string;
+  downloadUrl: string;
+}
+
+export interface SiriSetupInfo {
+  siriToken: string;
+  publicUrl: string | null;
+  preferredBaseUrl: string;
+  endpoints: {
+    askUrl: string;
+    statusUrl: string;
+    pwaUrl: string;
+  };
+  geminiFallbackModel: string;
+  siriBotId: string;
+  shortcuts: SiriShortcutMeta[];
+  signingSupported: boolean;
+}
+
+export interface PushSubscriptionKeys {
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label?: string | null;
+  createdAt: number;
+  lastUsedAt?: number | null;
+}
+
+export interface PushSubscriptionInput {
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+  label?: string;
+}
+
+export interface PushStatusResponse {
+  enabled: boolean;
+  hasSubscriptions: boolean;
+  subscriptionCount: number;
+  vapidPublicKey: string;
+}
+
+export interface PushNotifyRequest {
+  title: string;
+  body: string;
+  tag?: string;
+  url?: string;
+  botId?: string;
+  approvalId?: string;
+}
+
+export interface PushNotifyResponse {
+  ok: boolean;
+  deliveredCount: number;
+  prunedCount: number;
+}
+
+export interface TunnelRoute {
+  hostname: string;
+  port: number;
+  protocol?: "http" | "https";
+}
+
+export interface TunnelConfig {
+  tunnelName: string;
+  publicUrl: string | null;
+  routes: TunnelRoute[];
+  haConnections: number;
+  protocol: "http2" | "quic";
+}
+
+export interface TunnelStatus {
+  installed: boolean;
+  running: boolean;
+  pid?: number;
+  tunnelName?: string;
+  publicUrl?: string | null;
+  routes: TunnelRoute[];
+  rssMb?: number;
+  cpuPercent?: number;
+  logPath: string;
+  plistPath: string;
 }
