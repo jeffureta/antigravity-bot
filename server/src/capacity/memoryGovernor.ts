@@ -43,6 +43,14 @@ export class MemoryGovernor {
   }
 
   public getAvailableHeadroomMb(): number | null {
+    if (this.vmStatRunner) {
+      try {
+        const parsed = parseVmStatOutput(this.vmStatRunner());
+        if (parsed !== null) return parsed;
+      } catch {
+        // Fallback below
+      }
+    }
     try {
       if (process.platform === "darwin") {
         const parsed = parseVmStatOutput(this.vmStatRunner());
