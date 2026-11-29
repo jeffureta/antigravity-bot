@@ -55,6 +55,13 @@ function SyncBridge({
 }) {
   const actions = useGrokBotActions();
   const syncingRef = useRef(false);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  const onConnectionChangeRef = useRef(onConnectionChange);
+
+  useEffect(() => {
+    onUnauthorizedRef.current = onUnauthorized;
+    onConnectionChangeRef.current = onConnectionChange;
+  });
 
   const catchUpDelta = useCallback(async () => {
     if (syncingRef.current) return;
@@ -66,17 +73,17 @@ function SyncBridge({
       ]);
       const delta = await antigravityApi.getSyncChanges(meta.syncRev);
       actions.applySyncDelta(delta, groupPendingByBot(pending));
-      onConnectionChange("online");
+      onConnectionChangeRef.current("online");
     } catch (err) {
       if (err instanceof ApiHttpError && err.status === 401) {
-        onUnauthorized();
+        onUnauthorizedRef.current();
       } else if (isNetworkOrRestartError(err)) {
-        onConnectionChange("offline");
+        onConnectionChangeRef.current("offline");
       }
     } finally {
       syncingRef.current = false;
     }
-  }, [actions, onConnectionChange, onUnauthorized]);
+  }, [actions]);
 
   useEffect(() => {
     retryHandlerRef.current = () => {
@@ -92,17 +99,17 @@ function SyncBridge({
       },
       (connected, unauthorized) => {
         if (unauthorized) {
-          onUnauthorized();
+          onUnauthorizedRef.current();
           return;
         }
-        onConnectionChange(connected ? "online" : "reconnecting");
+        onConnectionChangeRef.current(connected ? "online" : "reconnecting");
         if (connected) {
           void catchUpDelta();
         }
       },
     );
     return closeStream;
-  }, [authenticated, actions, catchUpDelta, onConnectionChange, onUnauthorized]);
+  }, [authenticated, actions, catchUpDelta]);
 
   useWakeResync(authenticated, catchUpDelta);
 

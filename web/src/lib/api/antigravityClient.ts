@@ -234,11 +234,28 @@ export function openSyncStream(
   let closed = false;
   let retryAttempt = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
   let activeController: AbortController | null = null;
+  let isCurrentlyConnected = false;
+
+  const notifyDisconnected = (unauthorized = false) => {
+    isCurrentlyConnected = false;
+    if (graceTimer) clearTimeout(graceTimer);
+    if (unauthorized) {
+      onConnectionChange(false, true);
+      return;
+    }
+    // 1.5s grace period: avoid transient banner flicker during socket reconnects or navigation blips
+    graceTimer = setTimeout(() => {
+      if (!isCurrentlyConnected && !closed) {
+        onConnectionChange(false, false);
+      }
+    }, 1500);
+  };
 
   const scheduleReconnect = () => {
     if (closed) return;
-    const delays = [2000, 4000, 8000, 15000];
+    const delays = [1500, 3000, 6000, 12000];
     const delay = delays[Math.min(retryAttempt, delays.length - 1)];
     retryAttempt += 1;
     retryTimer = setTimeout(() => {
@@ -248,6 +265,11 @@ export function openSyncStream(
 
   const connect = async () => {
     if (closed) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      // Don't poll or burn background radio/timers when tab or PWA is backgrounded
+      return;
+    }
+
     activeController = new AbortController();
     try {
       const res = await fetch(
@@ -260,17 +282,22 @@ export function openSyncStream(
       );
 
       if (res.status === 401) {
-        onConnectionChange(false, true);
+        notifyDisconnected(true);
         return;
       }
 
       if (!res.ok || !res.body) {
-        onConnectionChange(false, false);
+        notifyDisconnected(false);
         scheduleReconnect();
         return;
       }
 
       retryAttempt = 0;
+      isCurrentlyConnected = true;
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
       onConnectionChange(true, false);
 
       const reader = res.body.getReader();
@@ -303,22 +330,44 @@ export function openSyncStream(
       }
 
       if (!closed) {
-        onConnectionChange(false, false);
+        notifyDisconnected(false);
         scheduleReconnect();
       }
     } catch {
       if (!closed) {
-        onConnectionChange(false, false);
+        notifyDisconnected(false);
         scheduleReconnect();
       }
     }
   };
+
+  const onVisibilityChange = () => {
+    if (closed) return;
+    if (document.visibilityState === "visible") {
+      if (!isCurrentlyConnected) {
+        if (retryTimer) clearTimeout(retryTimer);
+        void connect();
+      }
+    } else {
+      // Suspend active socket when backgrounded to preserve MacBook Air battery & iOS background resource limit
+      activeController?.abort();
+      if (retryTimer) clearTimeout(retryTimer);
+    }
+  };
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
 
   void connect();
 
   return () => {
     closed = true;
     if (retryTimer) clearTimeout(retryTimer);
+    if (graceTimer) clearTimeout(graceTimer);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
     activeController?.abort();
   };
 }
