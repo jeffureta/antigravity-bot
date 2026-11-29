@@ -53,18 +53,25 @@
 }
 
 /*
- * 100dvh is the no-JS and desktop-preview fallback. The inline visualViewport
- * height replaces it while the keyboard is open; top offset follows Safari's
- * visual viewport instead of creating a second fixed bottom bar.
+ * Default is full-bleed viewport filling (top: 0, bottom: 0, inset: 0, height: 100%).
+ * When a software keyboard actually opens, data-keyboard-open="true" sets height and top
+ * from the visualViewport CSS variables.
  */
 @media (max-width: 767px) {
   [data-grok-bot-mobile-app] {
-    top: var(--grok-bot-mobile-viewport-top, 0px);
+    position: fixed;
+    inset: 0;
     width: 100%;
+    height: 100%;
+    min-height: 100%;
+    overscroll-behavior: none;
+  }
+
+  [data-grok-bot-mobile-app][data-keyboard-open="true"] {
+    top: var(--grok-bot-mobile-viewport-top, 0px);
     height: var(--grok-bot-mobile-viewport-height, 100dvh);
     min-height: 0;
     max-height: var(--grok-bot-mobile-viewport-height, 100dvh);
-    overscroll-behavior: none;
   }
 }
 
