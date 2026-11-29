@@ -34,6 +34,8 @@ export interface MobileComposerProps {
   agentName: string;
   agents: GrokBotAgent[];
   isGroupChat?: boolean;
+  prefillText?: { id: number; text: string } | null;
+  onConsumePrefill?: () => void;
   onOpenAttachments?: () => void;
   onSubmit?: (message: GrokBotOutgoingMessage) => void;
 }
@@ -118,6 +120,8 @@ export function MobileComposer({
   agentName,
   agents,
   isGroupChat = false,
+  prefillText,
+  onConsumePrefill,
   onOpenAttachments,
   onSubmit,
 }: MobileComposerProps) {
@@ -190,6 +194,22 @@ export function MobileComposer({
       cancelled = true;
     };
   }, [agentId]);
+
+  useEffect(() => {
+    if (!prefillText || !fieldRef.current) return;
+    const field = fieldRef.current;
+    field.textContent = prefillText.text;
+    const node = field.firstChild;
+    if (node) {
+      placeCaretAfter(node);
+    }
+    setMention(null);
+    setEmpty(prefillText.text.trim().length === 0);
+    resizeComposer();
+    void localDb.saveDraft(agentId, prefillText.text);
+    field.focus();
+    onConsumePrefill?.();
+  }, [agentId, onConsumePrefill, prefillText]);
 
   const updateComposerState = () => {
     const field = fieldRef.current;

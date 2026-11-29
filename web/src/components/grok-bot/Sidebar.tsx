@@ -6,6 +6,7 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { FEATURES } from "../../config/featureFlags";
+import { stripMarkdownPreview } from "../../lib/grok-bot/format";
 import { useGrokBotSlots, useGrokBotStore } from "../../lib/grok-bot/store";
 import { useBrowserSpeech } from "../../lib/voice/browserSpeechEngine";
 import {
@@ -55,9 +56,11 @@ function previewText(agent: GrokBotAgent) {
   if (!agent.lastEntry) {
     return agent.conversationTitle ? agent.name : "No messages yet";
   }
-  if (agent.lastEntry.kind === "routine")
-    return `Routine: ${agent.lastEntry.text}`;
-  return agent.lastEntry.text;
+  const clean = stripMarkdownPreview(agent.lastEntry.text);
+  if (agent.lastEntry.kind === "routine") {
+    return `Routine: ${clean}`;
+  }
+  return clean;
 }
 
 function unreadLabel(agent: GrokBotAgent) {

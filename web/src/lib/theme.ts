@@ -107,15 +107,15 @@ function subscribe(onStoreChange: () => void) {
 
   const root = document.documentElement;
   const observer = new MutationObserver(onStoreChange);
-  const media = window.matchMedia("(prefers-color-scheme: dark)");
+  const media = window.matchMedia?.("(prefers-color-scheme: dark)");
   const handleMediaChange = () => onStoreChange();
 
   observer.observe(root, { attributes: true, attributeFilter: ["class"] });
-  media.addEventListener("change", handleMediaChange);
+  media?.addEventListener("change", handleMediaChange);
 
   return () => {
     observer.disconnect();
-    media.removeEventListener("change", handleMediaChange);
+    media?.removeEventListener("change", handleMediaChange);
   };
 }
 
@@ -126,7 +126,7 @@ function getSnapshot() {
 
   return (
     document.documentElement.classList.contains("dark") ||
-    window.matchMedia("(prefers-color-scheme: dark)").matches
+    Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches)
   );
 }
 

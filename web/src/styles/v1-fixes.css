@@ -88,18 +88,10 @@
   min-height: 0;
 }
 
-[data-grok-bot-mobile-app] .baby-grok-bot-mobile-list-screen header,
 [data-grok-bot-mobile-app] .baby-grok-bot-mobile-chat-screen header {
   top: var(--grok-bot-mobile-safe-top);
   right: calc(12px + var(--grok-bot-mobile-safe-right));
   left: calc(12px + var(--grok-bot-mobile-safe-left));
-}
-
-[data-grok-bot-mobile-app] .baby-grok-bot-mobile-list-screen .baby-grok-bot-transcript {
-  padding-top: calc(48px + var(--grok-bot-mobile-safe-top));
-  padding-right: calc(8px + var(--grok-bot-mobile-safe-right));
-  padding-bottom: calc(16px + var(--grok-bot-mobile-safe-bottom));
-  padding-left: calc(8px + var(--grok-bot-mobile-safe-left));
 }
 
 [data-grok-bot-mobile-app] .baby-grok-bot-mobile-chat-screen .baby-grok-bot-transcript {
@@ -251,10 +243,16 @@
   padding: 3px 9px;
   border-radius: 999px;
   background: var(--grok-bot-fill-accent);
-  color: var(--grok-bot-bubble-user-ink);
+  color: var(--grok-bot-fill-accent-ink);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+}
+
+@media (max-width: 767px) {
+  .baby-grok-bot-sync-banner {
+    display: none;
+  }
 }
 
 .baby-grok-bot-create-conversation-sheet-layer {

@@ -12,6 +12,7 @@ import {
   useWakeResync,
 } from "./lib/api/antigravityClient";
 import { useGrokBotActions } from "./lib/grok-bot/store";
+import { SyncStatusProvider } from "./lib/grok-bot/syncStatus";
 import type {
   GrokBotAgent,
   GrokBotContent,
@@ -44,11 +45,13 @@ function SyncBridge({
   connectionState,
   onConnectionChange,
   onUnauthorized,
+  retryHandlerRef,
 }: {
   authenticated: boolean;
   connectionState: "online" | "reconnecting" | "offline";
   onConnectionChange: (state: "online" | "reconnecting" | "offline") => void;
   onUnauthorized: () => void;
+  retryHandlerRef: React.MutableRefObject<() => void>;
 }) {
   const actions = useGrokBotActions();
   const syncingRef = useRef(false);
@@ -74,6 +77,12 @@ function SyncBridge({
       syncingRef.current = false;
     }
   }, [actions, onConnectionChange, onUnauthorized]);
+
+  useEffect(() => {
+    retryHandlerRef.current = () => {
+      void catchUpDelta();
+    };
+  }, [catchUpDelta, retryHandlerRef]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -141,6 +150,7 @@ export default function App() {
     "online" | "reconnecting" | "offline"
   >("online");
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
+  const retrySyncRef = useRef<() => void>(() => undefined);
 
   const handleUnauthorized = useCallback(async () => {
     await localDb.clearAuthCache();
@@ -358,7 +368,7 @@ export default function App() {
 
   if (!authState.checked) {
     return (
-      <div className="flex h-dvh items-center justify-center bg-[#07080e] text-[13px] text-white/60">
+      <div className="flex h-dvh items-center justify-center bg-[var(--grok-bot-bg-editor)] text-[13px] text-[color:var(--cursor-text-secondary)]">
         Connecting to Antigravity Bot...
       </div>
     );
@@ -378,7 +388,7 @@ export default function App() {
 
   if (!content) {
     return (
-      <div className="flex h-dvh items-center justify-center bg-[#07080e] text-[13px] text-white/60">
+      <div className="flex h-dvh items-center justify-center bg-[var(--grok-bot-bg-editor)] text-[13px] text-[color:var(--cursor-text-secondary)]">
         Loading bots...
       </div>
     );
@@ -386,19 +396,25 @@ export default function App() {
 
   return (
     <div className="relative h-dvh">
-      <GrokBotApp
-        activeConversationId={initialActiveAgentId ?? content.agents[0]?.agent.id}
-        className="h-full"
-        content={content}
-        integrations={{ reply: antigravityReplyAdapter }}
+      <SyncStatusProvider
+        connectionState={connectionState}
+        onRetry={() => retrySyncRef.current()}
       >
-        <SyncBridge
-          authenticated={authState.authenticated}
-          connectionState={connectionState}
-          onConnectionChange={setConnectionState}
-          onUnauthorized={() => void handleUnauthorized()}
-        />
-      </GrokBotApp>
+        <GrokBotApp
+          activeConversationId={initialActiveAgentId ?? content.agents[0]?.agent.id}
+          className="h-full"
+          content={content}
+          integrations={{ reply: antigravityReplyAdapter }}
+        >
+          <SyncBridge
+            authenticated={authState.authenticated}
+            connectionState={connectionState}
+            onConnectionChange={setConnectionState}
+            onUnauthorized={() => void handleUnauthorized()}
+            retryHandlerRef={retrySyncRef}
+          />
+        </GrokBotApp>
+      </SyncStatusProvider>
       {authState.isLocalhost ? (
         <ConnectPhoneModal
           onClose={() => setPhoneModalOpen(false)}
