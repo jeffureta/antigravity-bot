@@ -177,6 +177,17 @@ export function GrokBotMobileApp({
     setScreen("chat");
   };
 
+  useEffect(() => {
+    if (!state.isSettingsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        actions.closeSettings();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [state.isSettingsOpen, actions]);
+
   const viewport = useMobileViewport();
   const viewportStyle: MobileViewportStyle = viewport.isKeyboardOpen && viewport.viewportHeightPx !== null
     ? {
@@ -357,19 +368,56 @@ export function GrokBotMobileApp({
           ) : null}
           {state.isSettingsOpen ? (
             <div
+              aria-label="Bot Settings"
               aria-modal="true"
-              className="absolute inset-0 z-40 flex flex-col bg-[var(--grok-bot-bg-editor)]"
+              className="baby-grok-bot-mobile-settings-dialog absolute inset-0 z-40 flex flex-col bg-[var(--grok-bot-bg-editor)]"
               role="dialog"
+              onTouchStart={(e) => {
+                const touch = e.touches[0];
+                if (touch && touch.clientX <= 40) {
+                  (e.currentTarget as any)._swipeStartX = touch.clientX;
+                  (e.currentTarget as any)._swipeStartY = touch.clientY;
+                } else {
+                  (e.currentTarget as any)._swipeStartX = null;
+                }
+              }}
+              onTouchEnd={(e) => {
+                const startX = (e.currentTarget as any)._swipeStartX;
+                const startY = (e.currentTarget as any)._swipeStartY;
+                if (typeof startX === "number" && typeof startY === "number") {
+                  const touch = e.changedTouches[0];
+                  if (touch) {
+                    const dx = touch.clientX - startX;
+                    const dy = Math.abs(touch.clientY - startY);
+                    if (dx >= 60 && dy <= 40) {
+                      actions.closeSettings();
+                    }
+                  }
+                }
+              }}
             >
-              <header className="baby-grok-bot-mobile-header-safe flex h-12 shrink-0 items-center justify-between border-b border-[var(--grok-bot-border-default)] px-4">
-                <span className="text-[14px] font-semibold">Bot Settings</span>
+              <header className="baby-grok-bot-mobile-settings-header relative flex shrink-0 items-center justify-between border-b border-[var(--grok-bot-border-default)] px-4">
                 <button
-                  aria-label="Close settings"
-                  className="flex size-11 items-center justify-center rounded-full bg-[var(--grok-bot-bg-tertiary)] text-[color:var(--cursor-text-secondary)]"
+                  aria-label="Back to main menu"
+                  className="flex h-11 items-center gap-1.5 rounded-full pr-3 pl-1 text-[14px] font-semibold text-[color:var(--cursor-text-secondary)] transition hover:text-[color:var(--cursor-text-primary)]"
                   onClick={() => actions.closeSettings()}
                   type="button"
                 >
-                  <GrokBotIcon name="close" size={16} />
+                  <GrokBotIcon name="chevron-left" size={20} />
+                  <span>Back</span>
+                </button>
+
+                <h2 className="pointer-events-none absolute inset-x-0 text-center text-[15px] font-semibold text-[color:var(--cursor-text-primary)]">
+                  Bot Settings
+                </h2>
+
+                <button
+                  aria-label="Done"
+                  className="flex h-11 items-center justify-center rounded-full px-3 text-[14px] font-semibold text-[color:var(--grok-bot-fill-accent-ink)]"
+                  onClick={() => actions.closeSettings()}
+                  type="button"
+                >
+                  Done
                 </button>
               </header>
               <div className="min-h-0 flex-1 overflow-y-auto p-4">

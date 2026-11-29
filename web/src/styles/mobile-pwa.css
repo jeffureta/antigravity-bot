@@ -35,6 +35,16 @@ body,
     padding-top: max(6px, env(safe-area-inset-top, 0px));
   }
 
+  .baby-grok-bot-mobile-settings-dialog {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .baby-grok-bot-mobile-settings-header {
+    min-height: calc(56px + env(safe-area-inset-top, 0px));
+    padding-top: calc(16px + env(safe-area-inset-top, 0px));
+    padding-bottom: 10px;
+  }
+
   .baby-grok-bot-mobile-hub__header {
     padding-top: max(12px, var(--grok-bot-mobile-safe-top, 0px));
     padding-right: max(16px, var(--grok-bot-mobile-safe-right, 0px));

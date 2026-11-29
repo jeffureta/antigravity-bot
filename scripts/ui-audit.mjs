@@ -589,6 +589,35 @@ async function main() {
     recordCheck("Mobile Home Hub Onyx (393x852 layout balance, clean previews, NO quick-start, >=44px touch targets)", homeOnyx.ok, JSON.stringify(homeOnyx));
     report.screenshots.push(await cdp.screenshot("mobile-home-onyx"));
 
+    // Open Mobile Settings to test safe-area header, Back button, Done button, and touch targets
+    await cdp.eval(`document.querySelector('.baby-grok-bot-mobile-dock button[aria-label="Settings"]')?.click()`);
+    await new Promise((r) => setTimeout(r, 350));
+
+    const mobileSettingsCheck = await cdp.eval(`(() => {
+      const dialog = document.querySelector('.baby-grok-bot-mobile-settings-dialog');
+      if (!dialog) return { ok: false, reason: 'dialog missing' };
+      const header = dialog.querySelector('.baby-grok-bot-mobile-settings-header');
+      const backBtn = dialog.querySelector('button[aria-label="Back to main menu"]');
+      const doneBtn = dialog.querySelector('button[aria-label="Done"]');
+      const title = dialog.querySelector('h2');
+      const headerRect = header?.getBoundingClientRect();
+      const backRect = backBtn?.getBoundingClientRect();
+      const doneRect = doneBtn?.getBoundingClientRect();
+      const ok = Boolean(header && backBtn && doneBtn && title && headerRect && headerRect.height >= 56 && backRect && backRect.height >= 44 && doneRect && doneRect.height >= 44);
+      return {
+        ok,
+        headerHeight: headerRect ? Math.round(headerRect.height) : 0,
+        backHeight: backRect ? Math.round(backRect.height) : 0,
+        doneHeight: doneRect ? Math.round(doneRect.height) : 0,
+      };
+    })()`);
+    recordCheck("Mobile Settings Safe-Area Header (height >= 56px, Back/Done >= 44px)", mobileSettingsCheck.ok, JSON.stringify(mobileSettingsCheck));
+    report.screenshots.push(await cdp.screenshot("mobile-settings-onyx"));
+
+    // Close Mobile Settings via Back button
+    await cdp.eval(`document.querySelector('.baby-grok-bot-mobile-settings-header button[aria-label="Back to main menu"]')?.click()`);
+    await new Promise((r) => setTimeout(r, 250));
+
     // Toggle theme via bottom dock button to verify Light mode on Mobile Home
     await cdp.eval(`document.querySelector('.baby-grok-bot-mobile-dock button[aria-label*="light theme"]')?.click()`);
     await new Promise((r) => setTimeout(r, 250));
