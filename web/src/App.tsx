@@ -1,151 +1,124 @@
-import { useCallback, useEffect, useState } from "react";
-import type {
-  ActiveTurnSnapshot,
-  BotRecord,
-  TranscriptRecord,
-} from "../../shared/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SyncStreamEvent } from "../../shared/types";
 import { GrokBotApp } from "./grok-bot";
 import { ConnectPhoneModal } from "./components/grok-bot/ConnectPhoneModal";
 import { PairingLockScreen } from "./components/grok-bot/PairingLockScreen";
 import {
   antigravityApi,
   antigravityReplyAdapter,
+  ApiHttpError,
+  isNetworkOrRestartError,
+  openSyncStream,
   useWakeResync,
 } from "./lib/api/antigravityClient";
+import { useGrokBotActions } from "./lib/grok-bot/store";
 import type {
   GrokBotAgent,
   GrokBotContent,
   GrokBotTranscriptEntry,
 } from "./lib/grok-bot/types";
+import {
+  buildGrokBotContent,
+  localDb,
+  reconcileTranscriptWithPending,
+  type PendingMessageRecord,
+} from "./lib/storage/localDb";
 import type { AgentHue } from "./lib/types";
 import { resolveThemeValue, syncDocumentTheme } from "./lib/theme";
 
-function mapTranscriptRecord(rec: TranscriptRecord): GrokBotTranscriptEntry | null {
-  const p = rec.payload;
-  switch (rec.kind) {
-    case "message":
-      return {
-        kind: "message",
-        id: rec.id,
-        role: (p.role as "user" | "assistant") ?? "user",
-        content: String(p.content ?? ""),
-        timestampMs: rec.timestampMs,
-      };
-    case "send-message":
-      return {
-        kind: "send-message",
-        id: rec.id,
-        timestampMs: rec.timestampMs,
-        message: { type: "text", content: String(p.content ?? "") },
-      };
-    case "thinking":
-      return {
-        kind: "thinking",
-        id: rec.id,
-        timestampMs: rec.timestampMs,
-        text: String(p.text ?? ""),
-        status: (p.status as "thinking" | "complete" | "stopped") ?? "complete",
-      };
-    case "tool-call":
-      return {
-        kind: "tool-call",
-        id: rec.id,
-        timestampMs: rec.timestampMs,
-        toolCallId: String(p.toolCallId ?? rec.id),
-        title: String(p.title ?? "Tool call"),
-        toolKind: typeof p.toolKind === "string" ? p.toolKind : undefined,
-        status: (p.status as any) ?? "completed",
-        inputSummary: typeof p.inputSummary === "string" ? p.inputSummary : undefined,
-        output: typeof p.output === "string" ? p.output : undefined,
-      };
-    case "approval":
-      return {
-        kind: "approval",
-        id: rec.id,
-        timestampMs: rec.timestampMs,
-        approvalId: String(p.approvalId ?? rec.id),
-        toolTitle: String(p.toolTitle ?? "Approval requested"),
-        toolDetail: typeof p.toolDetail === "string" ? p.toolDetail : undefined,
-        options: Array.isArray(p.options) ? (p.options as any[]) : [],
-        decision: (p.decision as any) ?? null,
-      };
-    default:
-      return null;
+export { buildGrokBotContent };
+
+function groupPendingByBot(
+  pending: PendingMessageRecord[],
+): Record<string, PendingMessageRecord[]> {
+  const map: Record<string, PendingMessageRecord[]> = {};
+  for (const item of pending) {
+    if (!map[item.botId]) map[item.botId] = [];
+    map[item.botId].push(item);
   }
+  return map;
 }
 
-export function buildGrokBotContent(
-  bots: BotRecord[],
-  transcripts: Record<string, TranscriptRecord[]>,
-  activeTurns: Record<string, ActiveTurnSnapshot>,
-): GrokBotContent {
-  return {
-    appName: "Antigravity Bot",
-    viewer: { name: "You", initials: "YO" },
-    replies: [],
-    settings: [
-      {
-        id: "notifications",
-        label: "Completion alerts",
-        description: "Show unread dot when a background bot finishes",
-        isEnabled: true,
-      },
-    ],
-    agents: bots.map((bot) => {
-      const entries = (transcripts[bot.id] ?? [])
-        .map(mapTranscriptRecord)
-        .filter((e): e is GrokBotTranscriptEntry => Boolean(e));
+function SyncBridge({
+  authenticated,
+  connectionState,
+  onConnectionChange,
+  onUnauthorized,
+}: {
+  authenticated: boolean;
+  connectionState: "online" | "reconnecting" | "offline";
+  onConnectionChange: (state: "online" | "reconnecting" | "offline") => void;
+  onUnauthorized: () => void;
+}) {
+  const actions = useGrokBotActions();
+  const syncingRef = useRef(false);
 
-      const active = activeTurns[bot.id];
-      if (active) {
-        if (active.thinkingText) {
-          entries.push({
-            kind: "thinking",
-            id: `live-th-${active.turnId}`,
-            text: active.thinkingText,
-            status: active.thinkingDone ? "complete" : "thinking",
-            timestampMs: active.startedAt,
-          });
-        }
-        if (active.outputText) {
-          entries.push({
-            kind: "send-message",
-            id: `live-msg-${active.turnId}`,
-            streaming: true,
-            timestampMs: active.startedAt,
-            message: { type: "text", content: active.outputText },
-          });
-        }
+  const catchUpDelta = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    try {
+      const [meta, pending] = await Promise.all([
+        localDb.getMeta(),
+        localDb.listPendingMessages(),
+      ]);
+      const delta = await antigravityApi.getSyncChanges(meta.syncRev);
+      actions.applySyncDelta(delta, groupPendingByBot(pending));
+      onConnectionChange("online");
+    } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 401) {
+        onUnauthorized();
+      } else if (isNetworkOrRestartError(err)) {
+        onConnectionChange("offline");
       }
+    } finally {
+      syncingRef.current = false;
+    }
+  }, [actions, onConnectionChange, onUnauthorized]);
 
-      const agent: GrokBotAgent = {
-        id: bot.id,
-        botId: bot.id,
-        name: bot.name,
-        title: bot.title,
-        description: bot.description,
-        hue: bot.hue as AgentHue,
-        avatarModel: bot.avatarModel as GrokBotAgent["avatarModel"],
-        lastEntry: bot.lastEntryText
-          ? { kind: "text", text: bot.lastEntryText }
-          : null,
-        lastActivityAt: bot.lastActivityAt,
-        hasUnread: bot.hasUnread,
-        unreadCount: bot.unreadCount,
-        isPinned: bot.isPinned,
-        isRunning: Boolean(active),
-        isComposingMessage: Boolean(active),
-        status: active?.pendingApproval
-          ? { icon: "clock", label: "Approval needed" }
-          : null,
-        isGroup: false,
-        memberIds: [],
-        antigravity: bot.antigravity,
-      };
+  useEffect(() => {
+    if (!authenticated) return;
+    const closeStream = openSyncStream(
+      (event: SyncStreamEvent) => {
+        actions.applyLiveSyncEvent(event);
+      },
+      (connected, unauthorized) => {
+        if (unauthorized) {
+          onUnauthorized();
+          return;
+        }
+        onConnectionChange(connected ? "online" : "reconnecting");
+        if (connected) {
+          void catchUpDelta();
+        }
+      },
+    );
+    return closeStream;
+  }, [authenticated, actions, catchUpDelta, onConnectionChange, onUnauthorized]);
 
-      return { agent, transcript: entries };
-    }),
-  };
+  useWakeResync(authenticated, catchUpDelta);
+
+  if (connectionState === "online") return null;
+
+  return (
+    <div
+      className="baby-grok-bot-sync-banner"
+      role="status"
+      aria-live="polite"
+    >
+      <span>
+        {connectionState === "reconnecting"
+          ? "Reconnecting to MacBook Air..."
+          : "Offline · Showing cached history — Reconnecting"}
+      </span>
+      <button
+        className="baby-grok-bot-sync-banner__retry"
+        onClick={() => void catchUpDelta()}
+        type="button"
+      >
+        Retry
+      </button>
+    </div>
+  );
 }
 
 export default function App() {
@@ -161,13 +134,127 @@ export default function App() {
     error: null,
   });
   const [content, setContent] = useState<GrokBotContent | null>(null);
+  const [initialActiveAgentId, setInitialActiveAgentId] = useState<string | undefined>(
+    undefined,
+  );
+  const [connectionState, setConnectionState] = useState<
+    "online" | "reconnecting" | "offline"
+  >("online");
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
 
-  const loadWorkspace = useCallback(async () => {
-    const data = await antigravityApi.getBots();
-    setContent(
-      buildGrokBotContent(data.bots, data.transcripts, data.activeTurns),
-    );
+  const handleUnauthorized = useCallback(async () => {
+    await localDb.clearAuthCache();
+    setContent(null);
+    setAuthState({
+      checked: true,
+      authenticated: false,
+      isLocalhost: false,
+      error: "Session expired. Please pair again.",
+    });
+  }, []);
+
+  const loadWorkspaceOnline = useCallback(async () => {
+    const [data, pending, meta] = await Promise.all([
+      antigravityApi.getBots(),
+      localDb.listPendingMessages(),
+      localDb.getMeta(),
+    ]);
+    const built = buildGrokBotContent(data.bots, data.transcripts, data.activeTurns);
+    const pendingByBot = groupPendingByBot(pending);
+
+    for (const item of built.agents) {
+      const botPending = pendingByBot[item.agent.id] ?? [];
+      if (botPending.length > 0) {
+        const { entries, confirmedIds } = reconcileTranscriptWithPending(
+          item.transcript,
+          botPending,
+        );
+        item.transcript = entries;
+        for (const id of confirmedIds) {
+          void localDb.deletePendingMessage(id);
+        }
+      }
+      void localDb.saveTranscriptSnapshot(item.agent.id, item.transcript);
+    }
+
+    await Promise.all([
+      localDb.saveBots(data.bots),
+      localDb.setMetaValue("syncRev", data.syncRev),
+      localDb.setMetaValue("lastSyncedAt", Date.now()),
+      localDb.setMetaValue("wasAuthenticated", true),
+    ]);
+
+    const preferredId =
+      meta.activeAgentId && built.agents.some((a) => a.agent.id === meta.activeAgentId)
+        ? meta.activeAgentId
+        : built.agents[0]?.agent.id;
+    setInitialActiveAgentId(preferredId);
+    setContent(built);
+    setConnectionState("online");
+  }, []);
+
+  const loadWorkspaceFromCache = useCallback(async (): Promise<boolean> => {
+    const [cachedBots, cachedTranscripts, pending, meta] = await Promise.all([
+      localDb.getCachedBots(),
+      localDb.getAllTranscriptSnapshots(),
+      localDb.listPendingMessages(),
+      localDb.getMeta(),
+    ]);
+    if (!meta.wasAuthenticated || cachedBots.length === 0) return false;
+
+    const pendingByBot = groupPendingByBot(pending);
+    const built: GrokBotContent = {
+      appName: "Antigravity Bot",
+      viewer: { name: "You", initials: "YO" },
+      replies: [],
+      settings: [
+        {
+          id: "notifications",
+          label: "Completion alerts",
+          description: "Show unread dot when a background bot finishes",
+          isEnabled: true,
+        },
+      ],
+      agents: cachedBots.map((bot) => {
+        const base: GrokBotTranscriptEntry[] = cachedTranscripts[bot.id] ?? [];
+        const { entries } = reconcileTranscriptWithPending(
+          base,
+          pendingByBot[bot.id] ?? [],
+        );
+        const agent: GrokBotAgent = {
+          id: bot.id,
+          botId: bot.id,
+          name: bot.name,
+          title: bot.title,
+          description: bot.description,
+          hue: bot.hue as AgentHue,
+          avatarModel: bot.avatarModel as GrokBotAgent["avatarModel"],
+          lastEntry: bot.lastEntryText
+            ? { kind: "text", text: bot.lastEntryText }
+            : null,
+          lastActivityAt: bot.lastActivityAt,
+          hasUnread: bot.hasUnread,
+          unreadCount: bot.unreadCount,
+          isPinned: bot.isPinned,
+          isRunning: false,
+          isComposingMessage: false,
+          status: null,
+          isGroup: false,
+          memberIds: [],
+          antigravity: bot.antigravity,
+        };
+        return { agent, transcript: entries };
+      }),
+    };
+
+    const preferredId =
+      meta.activeAgentId && built.agents.some((a) => a.agent.id === meta.activeAgentId)
+        ? meta.activeAgentId
+        : built.agents[0]?.agent.id;
+    setInitialActiveAgentId(preferredId);
+    setContent(built);
+    setConnectionState("offline");
+    return true;
   }, []);
 
   const bootstrapAuthAndData = useCallback(async () => {
@@ -196,17 +283,43 @@ export default function App() {
       }
 
       const status = await antigravityApi.getAuthStatus();
+      if (!status.authenticated) {
+        await localDb.clearAuthCache();
+        setAuthState({
+          checked: true,
+          authenticated: false,
+          isLocalhost: status.isLocalhost,
+          error: null,
+        });
+        return;
+      }
+
       setAuthState({
         checked: true,
-        authenticated: status.authenticated,
+        authenticated: true,
         isLocalhost: status.isLocalhost,
         error: null,
       });
-
-      if (status.authenticated) {
-        await loadWorkspace();
-      }
+      await loadWorkspaceOnline();
     } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 401) {
+        await handleUnauthorized();
+        return;
+      }
+
+      if (isNetworkOrRestartError(err)) {
+        const loadedCache = await loadWorkspaceFromCache();
+        if (loadedCache) {
+          setAuthState({
+            checked: true,
+            authenticated: true,
+            isLocalhost: false,
+            error: null,
+          });
+          return;
+        }
+      }
+
       setAuthState({
         checked: true,
         authenticated: false,
@@ -214,7 +327,7 @@ export default function App() {
         error: err instanceof Error ? err.message : "Connection failed",
       });
     }
-  }, [loadWorkspace]);
+  }, [handleUnauthorized, loadWorkspaceFromCache, loadWorkspaceOnline]);
 
   useEffect(() => {
     try {
@@ -243,8 +356,6 @@ export default function App() {
     return () => window.removeEventListener("agybot:open-phone-modal", handler);
   }, []);
 
-  useWakeResync(authState.authenticated, loadWorkspace);
-
   if (!authState.checked) {
     return (
       <div className="flex h-dvh items-center justify-center bg-[#07080e] text-[13px] text-white/60">
@@ -259,7 +370,7 @@ export default function App() {
         initialError={authState.error}
         onPaired={() => {
           setAuthState((s) => ({ ...s, authenticated: true, error: null }));
-          void loadWorkspace();
+          void loadWorkspaceOnline();
         }}
       />
     );
@@ -274,13 +385,20 @@ export default function App() {
   }
 
   return (
-    <div className="h-dvh">
+    <div className="relative h-dvh">
       <GrokBotApp
-        activeConversationId={content.agents[0]?.agent.id}
+        activeConversationId={initialActiveAgentId ?? content.agents[0]?.agent.id}
         className="h-full"
         content={content}
         integrations={{ reply: antigravityReplyAdapter }}
-      />
+      >
+        <SyncBridge
+          authenticated={authState.authenticated}
+          connectionState={connectionState}
+          onConnectionChange={setConnectionState}
+          onUnauthorized={() => void handleUnauthorized()}
+        />
+      </GrokBotApp>
       {authState.isLocalhost ? (
         <ConnectPhoneModal
           onClose={() => setPhoneModalOpen(false)}

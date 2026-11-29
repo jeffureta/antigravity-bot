@@ -8,6 +8,8 @@ import type {
   DaemonHealth,
   PairingInfoResponse,
   SseTurnEvent,
+  SyncDeltaResponse,
+  SyncStreamEvent,
 } from "../../../shared/types.js";
 import type { ApprovalBroker } from "../acp/approvalBroker.js";
 import type { ModelCatalogService } from "../acp/modelCatalog.js";
@@ -25,11 +27,7 @@ import {
 } from "../config.js";
 import type { BotDatabase } from "../db/database.js";
 import { getLanEndpoints } from "../network/lanInfo.js";
-import {
-  isMacSayAvailable,
-  ROBOT_VOICE_PRESETS,
-  synthesizeSpeech,
-} from "../tts/robotVoiceService.js";
+import { SyncHub } from "../sync/syncHub.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -53,6 +51,7 @@ export interface AppServerDeps {
   approvalBroker: ApprovalBroker;
   modelCatalog: ModelCatalogService;
   memoryGovernor: MemoryGovernor;
+  syncHub?: SyncHub;
   port: number;
   webDistDir?: string;
 }
@@ -114,23 +113,39 @@ async function readJsonBody<T = Record<string, unknown>>(
   });
 }
 
-function writeSseEvent(res: ServerResponse, event: SseTurnEvent): void {
+function writeSseEvent(res: ServerResponse, event: SseTurnEvent | SyncStreamEvent): void {
   if (res.writableEnded || res.destroyed) return;
   res.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
+function collectActiveTurns(
+  db: BotDatabase,
+  workerPool: AgyWorkerPool,
+): Record<string, ActiveTurnSnapshot> {
+  const bots = db.listBots();
+  const activeTurns: Record<string, ActiveTurnSnapshot> = {};
+  for (const bot of bots) {
+    const snap = workerPool.getActiveTurnSnapshot(bot.id);
+    if (snap) activeTurns[bot.id] = snap;
+  }
+  return activeTurns;
 }
 
 export function createAppServer(deps: AppServerDeps): http.Server {
   const startedAt = Date.now();
   const webDistDir = deps.webDistDir ?? WEB_DIST_DIR;
+  const syncHub = deps.syncHub ?? new SyncHub(() => deps.db.getSyncRev());
+  syncHub.setSyncRevReader(() => deps.db.getSyncRev());
+  const resolvedDeps = { ...deps, syncHub };
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
       const pathname = url.pathname;
       const method = (req.method ?? "GET").toUpperCase();
 
       if (pathname.startsWith("/api/")) {
-        await handleApiRequest(req, res, method, pathname, url, deps, startedAt);
+        await handleApiRequest(req, res, method, pathname, url, resolvedDeps, startedAt);
         return;
       }
 
@@ -145,6 +160,14 @@ export function createAppServer(deps: AppServerDeps): http.Server {
       }
     }
   });
+
+  server.once("close", () => {
+    if (!deps.syncHub) {
+      syncHub.closeAll();
+    }
+  });
+
+  return server;
 }
 
 async function handleApiRequest(
@@ -152,11 +175,12 @@ async function handleApiRequest(
   res: ServerResponse,
   method: string,
   pathname: string,
-  _url: URL,
-  deps: AppServerDeps,
+  url: URL,
+  deps: AppServerDeps & { syncHub: SyncHub },
   startedAt: number,
 ): Promise<void> {
-  const { db, auth, workerPool, approvalBroker, modelCatalog, memoryGovernor, port } = deps;
+  const { db, auth, workerPool, approvalBroker, modelCatalog, memoryGovernor, syncHub, port } =
+    deps;
 
   // 1. Public Auth Endpoints
   if (method === "GET" && pathname === "/api/auth/status") {
@@ -243,22 +267,63 @@ async function handleApiRequest(
   }
 
   if (method === "GET" && pathname === "/api/models") {
-    const refresh = _url.searchParams.get("refresh") === "1";
+    const refresh = url.searchParams.get("refresh") === "1";
     const models = await modelCatalog.listModels(refresh);
     sendJson(res, 200, { models });
     return;
   }
 
-  // 3. Bots CRUD & Transcript Hydration
+  // 3. Multi-Device Incremental Sync & Real-Time SSE Stream
+  if (method === "GET" && pathname === "/api/sync/changes") {
+    const rawSince = url.searchParams.get("sinceRev");
+    const sinceRev = rawSince ? Number(rawSince) : 0;
+    const changes = db.listTranscriptChangesSince(sinceRev);
+    const payload: SyncDeltaResponse = {
+      syncRev: changes.syncRev,
+      fullReset: changes.fullReset,
+      bots: db.listBots(),
+      updatedEntries: changes.updatedEntries,
+      clearedBotIds: changes.clearedBotIds,
+      activeTurns: collectActiveTurns(db, workerPool),
+    };
+    sendJson(res, 200, payload);
+    return;
+  }
+
+  if (method === "GET" && pathname === "/api/sync/stream") {
+    const clientId = url.searchParams.get("clientId") || `client-${crypto.randomUUID()}`;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+
+    writeSseEvent(res, { type: "hello", syncRev: db.getSyncRev() });
+
+    const unsubscribe = syncHub.subscribe({
+      clientId,
+      send: (event) => {
+        writeSseEvent(res, event);
+      },
+      close: () => {
+        if (!res.writableEnded) res.end();
+      },
+    });
+
+    req.on("close", () => {
+      unsubscribe();
+    });
+    return;
+  }
+
+  // 4. Bots CRUD & Transcript Hydration
   if (method === "GET" && pathname === "/api/bots") {
     const bots = db.listBots();
     const transcripts = db.listAllTranscripts();
-    const activeTurns: Record<string, ActiveTurnSnapshot> = {};
-    for (const bot of bots) {
-      const snap = workerPool.getActiveTurnSnapshot(bot.id);
-      if (snap) activeTurns[bot.id] = snap;
-    }
-    sendJson(res, 200, { bots, transcripts, activeTurns });
+    const activeTurns = collectActiveTurns(db, workerPool);
+    const syncRev = db.getSyncRev();
+    sendJson(res, 200, { syncRev, bots, transcripts, activeTurns });
     return;
   }
 
@@ -295,6 +360,7 @@ async function handleApiRequest(
       sandboxEnabled: body.sandboxEnabled,
       isolatedMode: body.isolatedMode,
     });
+    syncHub.publishBotUpsert(bot, db.getSyncRev());
     sendJson(res, 201, { bot });
     return;
   }
@@ -362,19 +428,26 @@ async function handleApiRequest(
         db.updateBot(botId, { antigravity: { acpSessionId: null } });
       }
 
-      sendJson(res, 200, { bot: db.getBot(botId) ?? updated });
+      const finalBot = db.getBot(botId) ?? updated;
+      if (finalBot) {
+        syncHub.publishBotUpsert(finalBot, db.getSyncRev());
+      }
+      sendJson(res, 200, { bot: finalBot });
       return;
     }
 
     if (method === "DELETE") {
       await workerPool.invalidateBot(botId);
       const deleted = db.deleteBot(botId);
+      if (deleted) {
+        syncHub.publishBotDelete(botId, db.getSyncRev());
+      }
       sendJson(res, deleted ? 200 : 404, { ok: deleted });
       return;
     }
   }
 
-  // 4. Reset Session
+  // 5. Reset Session
   const resetMatch = pathname.match(/^\/api\/bots\/([^/]+)\/reset-session$/);
   if (method === "POST" && resetMatch) {
     const botId = decodeURIComponent(resetMatch[1]);
@@ -387,13 +460,18 @@ async function handleApiRequest(
     await workerPool.invalidateBot(botId);
     db.updateBot(botId, { antigravity: { acpSessionId: null } });
     if (body.clearTranscript) {
-      db.clearTranscript(botId);
+      const clearRev = db.clearTranscript(botId);
+      syncHub.publishTranscriptClear(botId, clearRev);
     }
-    sendJson(res, 200, { ok: true, bot: db.getBot(botId) });
+    const finalBot = db.getBot(botId);
+    if (finalBot) {
+      syncHub.publishBotUpsert(finalBot, db.getSyncRev());
+    }
+    sendJson(res, 200, { ok: true, bot: finalBot });
     return;
   }
 
-  // 5. Run Turn (SSE Stream)
+  // 6. Run Turn (SSE Stream)
   const turnsMatch = pathname.match(/^\/api\/bots\/([^/]+)\/turns$/);
   if (method === "POST" && turnsMatch) {
     const botId = decodeURIComponent(turnsMatch[1]);
@@ -414,8 +492,14 @@ async function handleApiRequest(
       return;
     }
 
+    const originClientIdHeader = req.headers["x-client-id"];
+    const originClientId =
+      typeof originClientIdHeader === "string" && originClientIdHeader.trim()
+        ? originClientIdHeader.trim()
+        : undefined;
+
     const now = Date.now();
-    db.upsertTranscriptEntry({
+    const { entry: userEntry, syncRev } = db.upsertTranscriptEntry({
       id: body.clientMessageId || `usr-${crypto.randomUUID()}`,
       botId,
       kind: "message",
@@ -425,10 +509,14 @@ async function handleApiRequest(
         content: text,
       },
     });
-    db.updateBot(botId, {
+    const updatedBot = db.updateBot(botId, {
       lastEntryText: text.replace(/\s+/g, " ").trim().slice(0, 120),
       lastActivityAt: now,
     });
+    syncHub.publishTranscriptUpsert(userEntry, syncRev);
+    if (updatedBot) {
+      syncHub.publishBotUpsert(updatedBot, db.getSyncRev());
+    }
 
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -437,15 +525,20 @@ async function handleApiRequest(
       "X-Accel-Buffering": "no",
     });
 
-    await workerPool.runTurn(bot, text, (event) => {
-      writeSseEvent(res, event);
-    });
+    await workerPool.runTurn(
+      bot,
+      text,
+      (event) => {
+        writeSseEvent(res, event);
+      },
+      { originClientId },
+    );
 
     if (!res.writableEnded) res.end();
     return;
   }
 
-  // 6. Re-attach to Active Turn SSE (for Mobile wake/reconnect)
+  // 7. Re-attach to Active Turn SSE (for Mobile wake/reconnect)
   const eventsMatch = pathname.match(/^\/api\/bots\/([^/]+)\/events$/);
   if (method === "GET" && eventsMatch) {
     const botId = decodeURIComponent(eventsMatch[1]);
@@ -480,7 +573,7 @@ async function handleApiRequest(
     return;
   }
 
-  // 7. Cancel Turn
+  // 8. Cancel Turn
   const cancelMatch = pathname.match(/^\/api\/bots\/([^/]+)\/cancel$/);
   if (method === "POST" && cancelMatch) {
     const botId = decodeURIComponent(cancelMatch[1]);
@@ -489,7 +582,7 @@ async function handleApiRequest(
     return;
   }
 
-  // 8. Resolve Approval Card
+  // 9. Resolve Approval Card
   const approvalMatch = pathname.match(/^\/api\/approvals\/([^/]+)$/);
   if (method === "POST" && approvalMatch) {
     const approvalId = decodeURIComponent(approvalMatch[1]);
@@ -500,41 +593,6 @@ async function handleApiRequest(
       return;
     }
     sendJson(res, 200, { ok: true, decision: resolved.decision });
-    return;
-  }
-
-  // 9. Robot Text-to-Speech (TTS)
-  if (method === "GET" && pathname === "/api/tts/voices") {
-    sendJson(res, 200, {
-      supported: isMacSayAvailable(),
-      presets: [...ROBOT_VOICE_PRESETS],
-    });
-    return;
-  }
-
-  if (method === "POST" && pathname === "/api/tts") {
-    const body = await readJsonBody<{
-      text?: string;
-      voice?: string;
-      rate?: number;
-    }>(req);
-    try {
-      const result = await synthesizeSpeech({
-        text: body.text ?? "",
-        voice: body.voice as any,
-        rate: body.rate,
-      });
-      res.writeHead(200, {
-        "Content-Type": result.contentType,
-        "Content-Length": result.audio.length,
-        "Cache-Control": "no-store",
-      });
-      res.end(result.audio);
-    } catch (err) {
-      sendJson(res, 400, {
-        error: err instanceof Error ? err.message : "TTS synthesis failed",
-      });
-    }
     return;
   }
 

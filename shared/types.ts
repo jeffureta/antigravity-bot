@@ -45,11 +45,51 @@ export type ApprovalDecision =
   | { outcome: "selected"; optionId: string; label: string }
   | { outcome: "cancelled" };
 
+export type TurnErrorCode =
+  | "E_ACP_SESSION_NOT_FOUND"
+  | "E_ACP_AUTH_REQUIRED"
+  | "E_ACP_TIMEOUT"
+  | "E_ACP_PROCESS_EXITED"
+  | "E_LOW_MEMORY_HEADROOM"
+  | "E_NETWORK_UNREACHABLE"
+  | "E_SERVER_RESTARTING"
+  | "E_TURN_CONFLICT"
+  | "E_INTERNAL";
+
+export type TurnErrorAction = "retry" | "reset-session" | "login" | "none";
+
+export interface TurnErrorDiagnostics {
+  v: 1;
+  code: TurnErrorCode;
+  phase: string;
+  botId: string;
+  sessionId: string | null;
+  rpcMethod: string | null;
+  rpcCode: number | null;
+  httpStatus: number | null;
+  rawMessage: string;
+  stderrTail: string | null;
+  fileHint: string | null;
+  ts: string;
+}
+
+export interface StructuredTurnError {
+  code: TurnErrorCode;
+  title: string;
+  summary: string;
+  suggestedAction: string;
+  recoveryAction: TurnErrorAction;
+  authRequired?: boolean;
+  debugToken: string;
+  diagnostics: TurnErrorDiagnostics;
+}
+
 export interface TranscriptRecord {
   id: string;
   botId: string;
-  kind: "message" | "send-message" | "thinking" | "tool-call" | "approval" | "system";
+  kind: "message" | "send-message" | "thinking" | "tool-call" | "approval" | "system" | "error";
   timestampMs: number;
+  updatedRev?: number;
   payload: Record<string, unknown>;
 }
 
@@ -108,8 +148,33 @@ export type SseTurnEvent =
       decision: ApprovalDecision;
     }
   | { type: "status"; label: string }
-  | { type: "error"; code?: string; message: string; authRequired?: boolean }
+  | {
+      type: "error";
+      entryId?: string;
+      code?: string;
+      message: string;
+      authRequired?: boolean;
+      structured?: StructuredTurnError;
+    }
   | { type: "done"; content?: string; acpSessionId?: string | null };
+
+export interface SyncDeltaResponse {
+  syncRev: number;
+  fullReset?: boolean;
+  bots: BotRecord[];
+  updatedEntries: TranscriptRecord[];
+  clearedBotIds: string[];
+  activeTurns: Record<string, ActiveTurnSnapshot>;
+}
+
+export type SyncStreamEvent =
+  | { type: "hello"; syncRev: number }
+  | { type: "transcript-upsert"; syncRev: number; entry: TranscriptRecord }
+  | { type: "transcript-clear"; syncRev: number; botId: string }
+  | { type: "bot-upsert"; syncRev: number; bot: BotRecord }
+  | { type: "bot-delete"; syncRev: number; botId: string }
+  | { type: "turn-event"; botId: string; originClientId?: string; event: SseTurnEvent }
+  | { type: "heartbeat"; syncRev: number; ts: number };
 
 export interface ModelOption {
   id: string;
@@ -150,24 +215,4 @@ export interface PairingInfoResponse {
   pin: string;
   bootstrapToken: string;
   endpoints: LanEndpoints;
-}
-
-export type RobotVoicePreset = "zarvox" | "trinoids" | "fred" | "cyber-dsp";
-
-export interface TtsVoiceOption {
-  id: RobotVoicePreset;
-  label: string;
-  description: string;
-  macVoice: string;
-}
-
-export interface TtsRequestPayload {
-  text: string;
-  voice?: RobotVoicePreset;
-  rate?: number;
-}
-
-export interface TtsVoicesResponse {
-  supported: boolean;
-  presets: TtsVoiceOption[];
 }

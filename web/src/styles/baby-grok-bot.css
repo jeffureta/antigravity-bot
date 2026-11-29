@@ -113,14 +113,15 @@ button.baby-grok-bot-system-agent:hover,button.baby-grok-bot-system-agent:focus-
 .baby-grok-bot-entry-enter{transform-origin:0 100%;animation:.24s cubic-bezier(.23,1,.32,1) backwards baby-grok-bot-entry-enter}
 .baby-grok-bot-entry-enter[data-role=user]{transform-origin:100% 100%}
 .baby-grok-bot-message-action-anchor{width:100%;min-width:0;display:flex}.baby-grok-bot-message-action-anchor[data-role=user]{justify-content:flex-end}
-.baby-grok-bot-message-actions{position:absolute;z-index:2;right:0;bottom:-30px;display:flex;gap:4px;opacity:0;pointer-events:none;transition:opacity .12s ease}
-.baby-grok-bot-message-action-anchor:hover .baby-grok-bot-message-actions,.baby-grok-bot-message-action-anchor:focus-within .baby-grok-bot-message-actions,.baby-grok-bot-message-actions[data-menu-open]{opacity:1;pointer-events:auto}
-.baby-grok-bot-message-action{display:inline-flex;align-items:center;gap:6px;min-height:28px;border:1px solid var(--grok-bot-border-default);border-radius:7px;background:color-mix(in srgb,var(--grok-bot-bg-elevated) 92%,transparent);color:var(--cursor-text-tertiary);padding:4px 8px;font-size:11px;line-height:1;backdrop-filter:blur(12px);transition:color .1s ease,background-color .1s ease,border-color .1s ease}
+.baby-grok-bot-message-actions{position:static;margin-top:2px;display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;opacity:.72;pointer-events:auto;transition:opacity .12s ease}
+.baby-grok-bot-message-actions[data-side=user]{justify-content:flex-end}
+.baby-grok-bot-message-action-anchor:hover .baby-grok-bot-message-actions,.baby-grok-bot-message-action-anchor:focus-within .baby-grok-bot-message-actions,.baby-grok-bot-message-actions[data-menu-open],.baby-grok-bot-message-actions[data-speaking]{opacity:1}
+.baby-grok-bot-message-action{display:inline-flex;align-items:center;gap:6px;min-height:30px;border:1px solid var(--grok-bot-border-default);border-radius:8px;background:color-mix(in srgb,var(--grok-bot-bg-elevated) 92%,transparent);color:var(--cursor-text-secondary);padding:4px 10px;font-size:11px;line-height:1;backdrop-filter:blur(12px);cursor:pointer;transition:color .1s ease,background-color .1s ease,border-color .1s ease}
 .baby-grok-bot-message-action:hover,.baby-grok-bot-message-action:focus-visible{border-color:color-mix(in srgb,var(--grok-bot-current-agent-accent) 48%,var(--grok-bot-border-default));background:var(--cursor-bg-hover);color:var(--cursor-text-primary);outline:none}
-.baby-grok-bot-message-action svg{flex:none;width:11px;height:11px}
-.baby-grok-bot-message-action--icon{width:28px;justify-content:center;padding:0}
+.baby-grok-bot-message-action svg{flex:none;width:12px;height:12px}
+.baby-grok-bot-message-action--icon{min-width:30px;justify-content:center;padding:4px 8px}
 .baby-grok-bot-message-action[data-copied]{color:var(--grok-bot-text-success)}
-@media (hover:none),(pointer:coarse){.baby-grok-bot-message-actions{right:4px;display:flex;opacity:.72;pointer-events:auto}.baby-grok-bot-message-actions:focus-within{opacity:1}.baby-grok-bot-message-action:not(.baby-grok-bot-message-action--icon){display:none}}
+@media (hover:none),(pointer:coarse){.baby-grok-bot-message-actions{opacity:.85;pointer-events:auto}.baby-grok-bot-message-actions:focus-within{opacity:1}.baby-grok-bot-message-action{min-height:36px;padding:6px 11px;font-size:12px}.baby-grok-bot-message-action--icon{min-width:36px;padding:6px 9px}}
 @media (prefers-reduced-motion:reduce){.baby-grok-bot-entry-enter{animation:.12s linear baby-grok-bot-entry-enter-reduced}.baby-grok-bot-message-actions{transition:none}.baby-grok-bot-agent-row--enter,.baby-grok-bot-receipt-check,.baby-grok-bot-portal-agent-cursor{animation:none}}
 @keyframes baby-grok-bot-receipt-check{0%{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
 .baby-grok-bot-receipt-check{animation:.28s cubic-bezier(.22,1,.36,1) both baby-grok-bot-receipt-check}

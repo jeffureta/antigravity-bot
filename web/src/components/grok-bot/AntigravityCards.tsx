@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type {
   TranscriptApprovalEntry,
+  TranscriptErrorEntry,
   TranscriptToolCallEntry,
 } from "../../lib/grok-bot/types";
-import { useOptionalGrokBotActions } from "../../lib/grok-bot/store";
+import { useActiveAgent, useOptionalGrokBotActions } from "../../lib/grok-bot/store";
 import { CardBadge } from "../CardBadge";
 
 export function ToolCallCard({ entry }: { entry: TranscriptToolCallEntry }) {
@@ -153,6 +154,125 @@ export function ApprovalCard({ entry }: { entry: TranscriptApprovalEntry }) {
             Deny
           </button>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ErrorCard({ entry }: { entry: TranscriptErrorEntry }) {
+  const actions = useOptionalGrokBotActions();
+  const agent = useActiveAgent();
+  const [copiedToken, setCopiedToken] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const { error } = entry;
+
+  const copyToken = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(error.debugToken);
+        setCopiedToken(true);
+        window.setTimeout(() => setCopiedToken(false), 1600);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    const textarea = document.createElement("textarea");
+    textarea.value = error.debugToken;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.append(textarea);
+    textarea.select();
+    document.execCommand("copy");
+    textarea.remove();
+    setCopiedToken(true);
+    window.setTimeout(() => setCopiedToken(false), 1600);
+  };
+
+  const handleResetSession = async () => {
+    if (!actions || !agent || resetting) return;
+    setResetting(true);
+    try {
+      await actions.resetBotSession(agent.id, false);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleRetry = () => {
+    if (!actions || !agent || !entry.failedMessageText) return;
+    actions.sendMessage(entry.failedMessageText);
+  };
+
+  return (
+    <div
+      className="baby-grok-bot-card baby-grok-bot-error-card"
+      data-error-code={error.code}
+      role="alert"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-[13px] text-[color:var(--cursor-text-primary)]">
+            {error.title}
+          </p>
+          <p className="mt-1 text-[12px] leading-relaxed text-[color:var(--cursor-text-secondary)]">
+            {error.summary}
+          </p>
+          {error.suggestedAction ? (
+            <p className="mt-1 text-[11px] leading-relaxed text-[color:var(--cursor-text-tertiary)]">
+              {error.suggestedAction}
+            </p>
+          ) : null}
+        </div>
+        <CardBadge label={error.code} tone="warning" />
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {error.recoveryAction === "reset-session" ? (
+          <button
+            className="baby-grok-bot-card-action"
+            data-variant="primary"
+            disabled={resetting}
+            onClick={() => void handleResetSession()}
+            type="button"
+          >
+            {resetting ? "Resetting..." : "Reset Session"}
+          </button>
+        ) : null}
+        {entry.failedMessageText ? (
+          <button
+            className="baby-grok-bot-card-action"
+            data-variant={error.recoveryAction === "reset-session" ? "secondary" : "primary"}
+            onClick={handleRetry}
+            type="button"
+          >
+            Retry
+          </button>
+        ) : null}
+        <button
+          className="baby-grok-bot-card-action"
+          data-variant="secondary"
+          onClick={() => void copyToken()}
+          type="button"
+        >
+          {copiedToken ? "Copied token" : "Copy Debug Token"}
+        </button>
+        <button
+          aria-expanded={showDetails}
+          className="text-[11px] font-medium text-[color:var(--cursor-text-secondary)] hover:text-[color:var(--cursor-text-primary)]"
+          onClick={() => setShowDetails((prev) => !prev)}
+          type="button"
+        >
+          {showDetails ? "Hide Details" : "Technical Details"}
+        </button>
+      </div>
+
+      {showDetails ? (
+        <pre className="mt-2 max-h-44 overflow-auto rounded-lg bg-[var(--grok-bot-bg-tertiary)] p-2 font-mono text-[10px] leading-4 whitespace-pre-wrap break-all text-[color:var(--cursor-text-secondary)]">
+          {error.debugToken}
+        </pre>
       ) : null}
     </div>
   );

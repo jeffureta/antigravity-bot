@@ -16,7 +16,7 @@ import type {
   TranscriptThinkingEntry,
 } from "../../lib/grok-bot/types";
 import { GrokBotMark } from "../GrokBotMark";
-import { robotSpeechEngine, useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
+import { browserSpeechEngine, useBrowserSpeech } from "../../lib/voice/browserSpeechEngine";
 import { GrokBotMarkdownContent } from "./MarkdownMessage";
 import {
   getAttachmentDetail,
@@ -31,7 +31,7 @@ import {
   OutboundMessageCard,
   PullRequestCard,
 } from "./TranscriptCards";
-import { ApprovalCard, ToolCallCard } from "./AntigravityCards";
+import { ApprovalCard, ErrorCard, ToolCallCard } from "./AntigravityCards";
 import { TranscriptSystemEvent } from "./TranscriptSystemEvent";
 
 const TIMESTAMP_GAP_MS = 45 * 60 * 1000;
@@ -140,11 +140,16 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
   const actions = useGrokBotActions();
   const agent = useActiveAgent();
   const { state } = useGrokBotStore();
-  const { playback } = useRobotSpeech();
+  const { playback } = useBrowserSpeech();
   const [copied, setCopied] = useState(false);
   const text = entryMenuText(entry);
+  const isUserMessage = entry.kind === "message" && entry.role === "user";
+  const isFailedDelivery =
+    isUserMessage && entry.deliveryStatus === "failed";
   const isSpeaking =
-    playback.status !== "idle" && playback.speakingEntryId === entry.id;
+    !isUserMessage &&
+    playback.status !== "idle" &&
+    playback.speakingEntryId === entry.id;
   const menuOpen =
     state.contextMenu?.target.kind === "message" &&
     state.contextMenu.target.agentId === agent?.id &&
@@ -165,11 +170,11 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
   };
 
   const toggleSpeak = () => {
-    if (!text) return;
+    if (!text || isUserMessage) return;
     if (isSpeaking) {
-      robotSpeechEngine.stop();
+      browserSpeechEngine.stop();
     } else {
-      void robotSpeechEngine.speak({
+      void browserSpeechEngine.speak({
         entryId: entry.id,
         agentId: agent?.id ?? "assistant",
         text,
@@ -181,20 +186,34 @@ function MessageActions({ entry }: { entry: GrokBotTranscriptEntry }) {
     <div
       className="baby-grok-bot-message-actions"
       data-menu-open={menuOpen || undefined}
+      data-side={isUserMessage ? "user" : "agent"}
+      data-speaking={isSpeaking || undefined}
       role="toolbar"
     >
-      <button
-        aria-label={isSpeaking ? "Stop reading" : "Read aloud"}
-        aria-pressed={isSpeaking}
-        className="baby-grok-bot-message-action baby-grok-bot-message-action--speak"
-        data-speaking={isSpeaking || undefined}
-        onClick={toggleSpeak}
-        title={isSpeaking ? "Stop reading" : "Read aloud (Robot voice)"}
-        type="button"
-      >
-        <GrokBotIcon name={isSpeaking ? "square" : "volume-2"} size={12} />
-        <span>{isSpeaking ? "Stop" : "Speak"}</span>
-      </button>
+      {isFailedDelivery && agent ? (
+        <button
+          aria-label="Not delivered. Retry sending message"
+          className="baby-grok-bot-delivery-pill"
+          onClick={() => actions.retryMessage(agent.id, entry.id)}
+          type="button"
+        >
+          Not delivered · Retry
+        </button>
+      ) : null}
+      {!isUserMessage ? (
+        <button
+          aria-label={isSpeaking ? "Stop reading" : "Read aloud"}
+          aria-pressed={isSpeaking}
+          className="baby-grok-bot-message-action baby-grok-bot-message-action--speak"
+          data-speaking={isSpeaking || undefined}
+          onClick={toggleSpeak}
+          title={isSpeaking ? "Stop reading" : "Read aloud"}
+          type="button"
+        >
+          <GrokBotIcon name={isSpeaking ? "square" : "volume-2"} size={12} />
+          <span>{isSpeaking ? "Stop" : "Speak"}</span>
+        </button>
+      ) : null}
       <button
         aria-label={copied ? "Copied" : "Copy message"}
         className="baby-grok-bot-message-action"
@@ -557,6 +576,12 @@ function EntryContent({
           <ApprovalCard entry={entry} />
         </CardMessage>
       );
+    case "error":
+      return (
+        <CardMessage>
+          <ErrorCard entry={entry} />
+        </CardMessage>
+      );
   }
 }
 
@@ -572,11 +597,11 @@ function entrySignature(entry: GrokBotTranscriptEntry | undefined): string {
 
   switch (entry.kind) {
     case "message":
-      return `${entry.kind}:${entry.id}:${entry.content}:${entry.streaming ?? false}:${entry.attachments?.map((attachment) => attachment.id).join(",") ?? ""}`;
+      return `${entry.kind}:${entry.id}:${entry.content}:${entry.streaming ?? false}:${entry.deliveryStatus ?? ""}:${entry.attachments?.map((attachment) => attachment.id).join(",") ?? ""}`;
     case "thinking":
       return `${entry.kind}:${entry.id}:${entry.status ?? "complete"}:${entry.durationMs ?? ""}:${entry.text}`;
     case "send-message":
-      return `${entry.kind}:${entry.id}:${entry.message.content}:${entry.streaming ?? false}`;
+      return `${entry.kind}:${entry.id}:${entry.message.content}:${entry.streaming ?? false}:${entry.interrupted ?? false}`;
     case "system":
       return `${entry.kind}:${entry.id}:${entry.event.type}`;
     case "multiple-choice":
@@ -591,6 +616,8 @@ function entrySignature(entry: GrokBotTranscriptEntry | undefined): string {
       return `${entry.kind}:${entry.id}:${entry.status}:${entry.output ?? ""}`;
     case "approval":
       return `${entry.kind}:${entry.id}:${entry.decision?.outcome ?? "pending"}`;
+    case "error":
+      return `${entry.kind}:${entry.id}:${entry.error.code}`;
   }
 }
 
@@ -617,7 +644,7 @@ const EntryItem = memo(function EntryItem({
         "baby-grok-bot-entry",
         animate && "baby-grok-bot-entry-enter",
         hasMessageActions
-          ? "mb-[30px]"
+          ? "mb-2"
           : entry.reactions && entry.reactions.length > 0 && "mb-[14px]",
         roleChanged
           ? "mt-3 first:mt-0"

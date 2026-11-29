@@ -6,11 +6,28 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import type { AntigravityBotConfig } from "../../../../shared/types";
-import { antigravityApi } from "../api/antigravityClient";
+import { classifyTurnError } from "../../../../shared/errorFormatting";
+import type {
+  AntigravityBotConfig,
+  BotRecord,
+  SyncDeltaResponse,
+  SyncStreamEvent,
+} from "../../../../shared/types";
+import {
+  antigravityApi,
+  ApiHttpError,
+  CLIENT_INSTANCE_ID,
+} from "../api/antigravityClient";
+import {
+  localDb,
+  mapTranscriptRecord,
+  mergeTranscriptEntries,
+  reconcileTranscriptWithPending,
+  type PendingMessageRecord,
+} from "../storage/localDb";
 import type { BabyGrokBotTheme } from "../types";
 import { resolveThemeValue, syncDocumentTheme } from "../theme";
-import { robotSpeechEngine } from "../voice/robotSpeechEngine";
+import { browserSpeechEngine } from "../voice/browserSpeechEngine";
 import { DEFAULT_DEMO_CONTENT } from "./demoContent";
 import type { GrokBotSlots } from "./extensions";
 import { formatChoiceAnswer, formatSystemEvent } from "./format";
@@ -409,14 +426,16 @@ function createGrokBotStore(
 
   function appendEntry(agentId: string, entry: GrokBotTranscriptEntry): void {
     const transcript = state.transcripts[agentId] ?? [];
+    const nextTranscript = [...transcript, entry];
     const patch: Partial<GrokBotState> = {
       transcripts: {
         ...state.transcripts,
-        [agentId]: [...transcript, entry],
+        [agentId]: nextTranscript,
       },
     };
     if (state.draftAgentId === agentId) patch.draftAgentId = null;
     commit(patch);
+    void localDb.saveTranscriptSnapshot(agentId, nextTranscript);
   }
 
   function updateEntry(
@@ -426,14 +445,16 @@ function createGrokBotStore(
   ): void {
     const transcript = state.transcripts[agentId] ?? [];
     if (!transcript.some((entry) => entry.id === entryId)) return;
+    const nextTranscript = transcript.map((entry) =>
+      entry.id === entryId ? updater(entry) : entry,
+    );
     commit({
       transcripts: {
         ...state.transcripts,
-        [agentId]: transcript.map((entry) =>
-          entry.id === entryId ? updater(entry) : entry,
-        ),
+        [agentId]: nextTranscript,
       },
     });
+    void localDb.saveTranscriptSnapshot(agentId, nextTranscript);
   }
 
   function findEntry(
@@ -606,6 +627,7 @@ function createGrokBotStore(
     agentId: string,
     message: GrokBotOutgoingMessage,
     adapter: GrokBotReplyAdapter,
+    clientMessageId?: string,
   ): void {
     if (!state.agents.some((agent) => agent.id === agentId)) return;
 
@@ -627,9 +649,36 @@ function createGrokBotStore(
       adapter,
       controller.signal,
       generation,
+      clientMessageId,
     )
-      .catch(() => {
+      .catch((err) => {
         if (controller.signal.aborted || generation !== scriptEpoch) return;
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        const httpStatus = err instanceof ApiHttpError ? err.status : null;
+        const structured = classifyTurnError({
+          message: rawMessage,
+          botId: agentId,
+          httpStatus,
+          phase: "http/turns",
+        });
+
+        if (clientMessageId) {
+          updateEntry(agentId, clientMessageId, (entry) =>
+            entry.kind === "message"
+              ? {
+                  ...entry,
+                  deliveryStatus: "failed",
+                  deliveryError: structured.title,
+                }
+              : entry,
+          );
+          void localDb.updatePendingMessageStatus(
+            clientMessageId,
+            "failed",
+            structured.title,
+          );
+        }
+
         const transcript = state.transcripts[agentId] ?? [];
         const nextTranscript = transcript.map((entry) => {
           if (entry.kind === "thinking" && entry.status === "thinking") {
@@ -640,13 +689,23 @@ function createGrokBotStore(
           }
           return entry;
         });
+        const errorEntry: GrokBotTranscriptEntry = {
+          kind: "error",
+          id: `err-${createLiveId()}`,
+          timestampMs: Date.now(),
+          error: structured,
+          failedMessageText: message.text,
+        };
+        const withError = [...nextTranscript, errorEntry];
         commit({
-          transcripts: { ...state.transcripts, [agentId]: nextTranscript },
+          transcripts: { ...state.transcripts, [agentId]: withError },
         });
+        void localDb.saveTranscriptSnapshot(agentId, withError);
+
         updateAgent(agentId, {
           isComposingMessage: false,
           composingBeat: undefined,
-          status: { icon: "x-circle", label: "Reply failed" },
+          status: { icon: "x-circle", label: structured.title },
           lastActivityAt: Date.now(),
         });
       })
@@ -659,6 +718,7 @@ function createGrokBotStore(
     adapter: GrokBotReplyAdapter,
     signal: AbortSignal,
     generation: number,
+    clientMessageId?: string,
   ): Promise<void> {
     const cancelled = () => signal.aborted || generation !== scriptEpoch;
     const source = defaultReplySource(agentId);
@@ -666,6 +726,7 @@ function createGrokBotStore(
     let messageEntryId: string | null = null;
     let output = "";
     let canonicalContent: string | undefined;
+    let streamErrorReceived = false;
 
     const ensureMessageEntry = () => {
       if (messageEntryId) return messageEntryId;
@@ -686,9 +747,19 @@ function createGrokBotStore(
       agentId,
       conversationId: agentId,
       message,
+      clientMessageId,
       signal,
     });
     if (cancelled()) return;
+
+    if (clientMessageId) {
+      updateEntry(agentId, clientMessageId, (entry) =>
+        entry.kind === "message"
+          ? { ...entry, deliveryStatus: "sent", deliveryError: undefined }
+          : entry,
+      );
+      void localDb.deletePendingMessage(clientMessageId);
+    }
 
     events: for await (const event of events) {
       if (cancelled()) return;
@@ -823,6 +894,17 @@ function createGrokBotStore(
           });
           break;
         }
+        case "error": {
+          streamErrorReceived = true;
+          appendEntry(agentId, {
+            kind: "error",
+            id: event.entryId ?? `err-${createLiveId()}`,
+            timestampMs: Date.now(),
+            error: event.error,
+            failedMessageText: message.text,
+          });
+          break events;
+        }
         case "done": {
           canonicalContent = event.content;
           if (event.acpSessionId !== undefined) {
@@ -880,9 +962,9 @@ function createGrokBotStore(
       finalContent &&
       spokenEntryId &&
       state.activeAgentId === agentId &&
-      robotSpeechEngine.getSettings().autoRead
+      browserSpeechEngine.getSettings().autoRead
     ) {
-      void robotSpeechEngine.speak({
+      void browserSpeechEngine.speak({
         entryId: spokenEntryId,
         agentId,
         text: finalContent,
@@ -894,7 +976,7 @@ function createGrokBotStore(
     updateAgent(agentId, {
       isComposingMessage: false,
       composingBeat: undefined,
-      status: null,
+      status: streamErrorReceived ? { icon: "x-circle", label: "Turn error" } : null,
       ...(finalContent
         ? { lastEntry: { kind: "text" as const, text: summarize(finalContent) } }
         : {}),
@@ -1345,6 +1427,7 @@ function createGrokBotStore(
         ? settingsTargetId
         : state.settingsAgentId,
     });
+    void localDb.setMetaValue("activeAgentId", agentId);
     clearUnread(agentId);
   }
 
@@ -1362,13 +1445,29 @@ function createGrokBotStore(
     const agentId = state.activeAgentId;
     if (!state.agents.some((agent) => agent.id === agentId)) return;
 
+    const clientMessageId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `usr-${crypto.randomUUID()}`
+        : `usr-${createLiveId()}`;
+    const timestampMs = Date.now();
+
+    void localDb.savePendingMessage({
+      id: clientMessageId,
+      botId: agentId,
+      content: message,
+      attachments: attachments.length > 0 ? attachments : undefined,
+      timestampMs,
+      status: "pending",
+    });
+
     appendEntry(agentId, {
       kind: "message",
-      id: createLiveId(),
+      id: clientMessageId,
       role: "user",
       content: message,
       ...(attachments.length > 0 ? { attachments } : {}),
-      timestampMs: Date.now(),
+      timestampMs,
+      deliveryStatus: integrations.reply ? "sending" : "sent",
       source: {
         id: "viewer",
         kind: "human",
@@ -1383,7 +1482,7 @@ function createGrokBotStore(
             attachments.map((attachment) => attachment.kind).join(", "),
         ),
       },
-      lastActivityAt: Date.now(),
+      lastActivityAt: timestampMs,
       status: null,
       ...((() => {
         const title = state.agents.find(
@@ -1402,11 +1501,50 @@ function createGrokBotStore(
     const matchText =
       message || attachments.map((attachment) => attachment.kind).join(" ");
     if (integrations.reply) {
-      startReplyStream(agentId, outgoing, integrations.reply);
+      startReplyStream(agentId, outgoing, integrations.reply, clientMessageId);
       return;
     }
     const reply = findReplyScript(state.content.replies, matchText);
     if (reply) startScript(agentId, reply);
+  }
+
+  function retryMessage(agentId: string, entryId: string): void {
+    const transcript = state.transcripts[agentId] ?? [];
+    const target = transcript.find((e) => e.id === entryId);
+    if (!target || target.kind !== "message" || target.role !== "user") return;
+    if (!integrations.reply) return;
+
+    void localDb.savePendingMessage({
+      id: target.id,
+      botId: agentId,
+      content: target.content,
+      attachments: target.attachments,
+      timestampMs: target.timestampMs ?? Date.now(),
+      status: "pending",
+    });
+
+    updateEntry(agentId, entryId, (entry) =>
+      entry.kind === "message"
+        ? { ...entry, deliveryStatus: "sending", deliveryError: undefined }
+        : entry,
+    );
+
+    startReplyStream(
+      agentId,
+      { text: target.content, attachments: target.attachments ?? [] },
+      integrations.reply,
+      entryId,
+    );
+  }
+
+  function dismissFailedMessage(agentId: string, entryId: string): void {
+    const transcript = state.transcripts[agentId] ?? [];
+    const nextTranscript = transcript.filter((e) => e.id !== entryId);
+    commit({
+      transcripts: { ...state.transcripts, [agentId]: nextTranscript },
+    });
+    void localDb.deletePendingMessage(entryId);
+    void localDb.saveTranscriptSnapshot(agentId, nextTranscript);
   }
 
   function openScreen(
@@ -2322,23 +2460,285 @@ function createGrokBotStore(
     nextContent: GrokBotContent,
     nextActiveAgentId?: string,
   ): void {
-    const nextAgents = agentsFromContent(nextContent);
+    const incomingAgents = agentsFromContent(nextContent);
+    const mergedAgents = incomingAgents.map((incoming) => {
+      const existing = state.agents.find((a) => a.id === incoming.id);
+      if (existing?.isRunning) {
+        return {
+          ...incoming,
+          isRunning: true,
+          isComposingMessage: existing.isComposingMessage,
+          composingBeat: existing.composingBeat,
+          status: existing.status,
+        };
+      }
+      return incoming;
+    });
+
+    const mergedTranscripts: Record<string, GrokBotTranscriptEntry[]> = {};
+    for (const { agent, transcript: serverEntries } of nextContent.agents) {
+      const currentEntries = state.transcripts[agent.id] ?? [];
+      const localUnconfirmed = currentEntries.filter(
+        (e) =>
+          (e.kind === "message" &&
+            e.role === "user" &&
+            (e.deliveryStatus === "failed" || e.deliveryStatus === "sending") &&
+            !serverEntries.some((s) => s.id === e.id)) ||
+          (e.kind === "send-message" && e.streaming && !serverEntries.some((s) => s.id === e.id)),
+      );
+      mergedTranscripts[agent.id] = mergeTranscriptEntries(
+        serverEntries,
+        localUnconfirmed,
+      );
+      void localDb.saveTranscriptSnapshot(agent.id, mergedTranscripts[agent.id]);
+    }
+
     const activeId =
-      nextActiveAgentId && nextAgents.some((a) => a.id === nextActiveAgentId)
+      nextActiveAgentId && mergedAgents.some((a) => a.id === nextActiveAgentId)
         ? nextActiveAgentId
-        : nextAgents.some((a) => a.id === state.activeAgentId)
+        : mergedAgents.some((a) => a.id === state.activeAgentId)
           ? state.activeAgentId
-          : (nextAgents[0]?.id ?? "");
+          : (mergedAgents[0]?.id ?? "");
 
     commit({
       content: nextContent,
-      agents: nextAgents,
-      botProfiles: botProfilesFromConversations(nextAgents),
-      transcripts: Object.fromEntries(
-        nextContent.agents.map(({ agent, transcript }) => [agent.id, transcript]),
-      ),
+      agents: mergedAgents,
+      botProfiles: botProfilesFromConversations(mergedAgents),
+      transcripts: mergedTranscripts,
       activeAgentId: activeId,
     });
+  }
+
+  function mapBotRecordToAgent(bot: BotRecord, existing?: GrokBotAgent): GrokBotAgent {
+    return {
+      ...(existing ?? {}),
+      id: bot.id,
+      botId: bot.id,
+      name: bot.name,
+      title: bot.title,
+      description: bot.description,
+      hue: bot.hue as GrokBotAgent["hue"],
+      avatarModel: bot.avatarModel as GrokBotAgent["avatarModel"],
+      lastEntry: bot.lastEntryText ? { kind: "text", text: bot.lastEntryText } : null,
+      lastActivityAt: bot.lastActivityAt,
+      hasUnread: bot.hasUnread,
+      unreadCount: bot.unreadCount,
+      isPinned: bot.isPinned,
+      isRunning: existing?.isRunning ?? false,
+      isComposingMessage: existing?.isComposingMessage ?? false,
+      composingBeat: existing?.composingBeat,
+      status: existing?.status ?? null,
+      isGroup: false,
+      memberIds: [],
+      settings:
+        existing?.settings ??
+        state.content.settings.map((setting: AgentSetting) => ({ ...setting })),
+      tools:
+        existing?.tools ??
+        state.content.tools?.map((tool: AgentToolConfig) => ({ ...tool })) ??
+        [],
+      computerId: existing?.computerId ?? state.content.computers?.[0]?.id ?? null,
+      antigravity: bot.antigravity,
+    };
+  }
+
+  function applySyncDelta(
+    delta: SyncDeltaResponse,
+    pendingByBot: Record<string, PendingMessageRecord[]> = {},
+  ): void {
+    const nextTranscripts: Record<string, GrokBotTranscriptEntry[]> = delta.fullReset
+      ? {}
+      : { ...state.transcripts };
+
+    for (const botId of delta.clearedBotIds) {
+      nextTranscripts[botId] = [];
+    }
+
+    const groupedIncoming: Record<string, GrokBotTranscriptEntry[]> = {};
+    for (const rec of delta.updatedEntries) {
+      const mapped = mapTranscriptRecord(rec);
+      if (!mapped) continue;
+      if (!groupedIncoming[rec.botId]) groupedIncoming[rec.botId] = [];
+      groupedIncoming[rec.botId].push(mapped);
+    }
+
+    for (const [botId, incoming] of Object.entries(groupedIncoming)) {
+      const base = nextTranscripts[botId] ?? [];
+      nextTranscripts[botId] = mergeTranscriptEntries(base, incoming);
+    }
+
+    for (const [botId, pending] of Object.entries(pendingByBot)) {
+      const current = nextTranscripts[botId] ?? [];
+      const { entries, confirmedIds } = reconcileTranscriptWithPending(current, pending);
+      nextTranscripts[botId] = entries;
+      for (const id of confirmedIds) {
+        void localDb.deletePendingMessage(id);
+      }
+    }
+
+    let nextAgents = state.agents;
+    if (delta.bots.length > 0) {
+      nextAgents = delta.bots.map((bot) =>
+        mapBotRecordToAgent(
+          bot,
+          state.agents.find((a) => a.id === bot.id),
+        ),
+      );
+      void localDb.saveBots(delta.bots);
+    }
+
+    for (const [botId, entries] of Object.entries(nextTranscripts)) {
+      void localDb.saveTranscriptSnapshot(botId, entries);
+    }
+    void localDb.setMetaValue("syncRev", delta.syncRev);
+    void localDb.setMetaValue("lastSyncedAt", Date.now());
+
+    const activeId = nextAgents.some((a) => a.id === state.activeAgentId)
+      ? state.activeAgentId
+      : (nextAgents[0]?.id ?? "");
+
+    commit({
+      agents: nextAgents,
+      botProfiles: botProfilesFromConversations(nextAgents),
+      transcripts: nextTranscripts,
+      activeAgentId: activeId,
+    });
+  }
+
+  function applyLiveSyncEvent(event: SyncStreamEvent): void {
+    switch (event.type) {
+      case "hello":
+      case "heartbeat":
+        void localDb.setMetaValue("syncRev", event.syncRev);
+        break;
+      case "transcript-upsert": {
+        const mapped = mapTranscriptRecord(event.entry);
+        if (!mapped) break;
+        const current = state.transcripts[event.entry.botId] ?? [];
+        const next = mergeTranscriptEntries(current, [mapped]);
+        commit({
+          transcripts: { ...state.transcripts, [event.entry.botId]: next },
+        });
+        void localDb.deletePendingMessage(event.entry.id);
+        void localDb.saveTranscriptSnapshot(event.entry.botId, next);
+        void localDb.setMetaValue("syncRev", event.syncRev);
+        break;
+      }
+      case "transcript-clear": {
+        commit({
+          transcripts: { ...state.transcripts, [event.botId]: [] },
+        });
+        void localDb.saveTranscriptSnapshot(event.botId, []);
+        void localDb.setMetaValue("syncRev", event.syncRev);
+        break;
+      }
+      case "bot-upsert": {
+        const exists = state.agents.some((a) => a.id === event.bot.id);
+        const mapped = mapBotRecordToAgent(
+          event.bot,
+          state.agents.find((a) => a.id === event.bot.id),
+        );
+        const nextAgents = exists
+          ? state.agents.map((a) => (a.id === event.bot.id ? mapped : a))
+          : [mapped, ...state.agents];
+        commit({
+          agents: nextAgents,
+          botProfiles: botProfilesFromConversations(nextAgents),
+        });
+        void localDb.setMetaValue("syncRev", event.syncRev);
+        break;
+      }
+      case "bot-delete": {
+        const nextAgents = state.agents.filter((a) => a.id !== event.botId);
+        const nextTranscripts = { ...state.transcripts };
+        delete nextTranscripts[event.botId];
+        commit({
+          agents: nextAgents,
+          botProfiles: botProfilesFromConversations(nextAgents),
+          transcripts: nextTranscripts,
+          activeAgentId:
+            state.activeAgentId === event.botId
+              ? (nextAgents[0]?.id ?? "")
+              : state.activeAgentId,
+        });
+        void localDb.setMetaValue("syncRev", event.syncRev);
+        break;
+      }
+      case "turn-event": {
+        // Ignore live turn-event streaming deltas if this tab originated the turn
+        if (event.originClientId === CLIENT_INSTANCE_ID) break;
+        const { botId, event: turnEv } = event;
+        const liveMsgId = `remote-live-msg-${botId}`;
+        const liveThinkId = `remote-live-th-${botId}`;
+        if (turnEv.type === "thinking") {
+          const current = state.transcripts[botId] ?? [];
+          const existing = current.find((e) => e.id === liveThinkId);
+          if (!existing) {
+            appendEntry(botId, {
+              kind: "thinking",
+              id: liveThinkId,
+              text: turnEv.text,
+              status: turnEv.done ? "complete" : "thinking",
+              timestampMs: Date.now(),
+            });
+          } else {
+            updateEntry(botId, liveThinkId, (entry) =>
+              entry.kind === "thinking"
+                ? {
+                    ...entry,
+                    text: entry.text + turnEv.text,
+                    status: turnEv.done ? "complete" : entry.status,
+                  }
+                : entry,
+            );
+          }
+          updateAgent(botId, { isRunning: true, isComposingMessage: true });
+        } else if (turnEv.type === "text-delta") {
+          const current = state.transcripts[botId] ?? [];
+          const existing = current.find((e) => e.id === liveMsgId);
+          if (!existing) {
+            appendEntry(botId, {
+              kind: "send-message",
+              id: liveMsgId,
+              streaming: true,
+              timestampMs: Date.now(),
+              message: { type: "text", content: turnEv.delta },
+            });
+          } else {
+            updateEntry(botId, liveMsgId, (entry) =>
+              entry.kind === "send-message"
+                ? {
+                    ...entry,
+                    message: {
+                      ...entry.message,
+                      content: entry.message.content + turnEv.delta,
+                    },
+                  }
+                : entry,
+            );
+          }
+          updateAgent(botId, {
+            isRunning: true,
+            isComposingMessage: true,
+            composingBeat: { state: "streaming", label: "Streaming" },
+          });
+        } else if (turnEv.type === "done" || turnEv.type === "error") {
+          const filtered = (state.transcripts[botId] ?? []).filter(
+            (e) => e.id !== liveMsgId && e.id !== liveThinkId,
+          );
+          commit({
+            transcripts: { ...state.transcripts, [botId]: filtered },
+          });
+          updateAgent(botId, {
+            isRunning: false,
+            isComposingMessage: false,
+            composingBeat: undefined,
+            status: turnEv.type === "error" ? { icon: "x-circle", label: "Turn error" } : null,
+          });
+        }
+        break;
+      }
+    }
   }
 
   actions = {
@@ -2412,6 +2812,10 @@ function createGrokBotStore(
     updateBotConfig,
     resetBotSession,
     hydrateFromServer,
+    retryMessage,
+    dismissFailedMessage,
+    applySyncDelta,
+    applyLiveSyncEvent,
   };
   value = { ...state, state, actions };
 
@@ -2480,6 +2884,17 @@ export function GrokBotStoreProvider({
   useEffect(() => {
     store.setIntegrations(integrations ?? {});
   }, [integrations, store]);
+
+  const isFirstContentMount = useState({ current: true })[0];
+  useEffect(() => {
+    if (isFirstContentMount.current) {
+      isFirstContentMount.current = false;
+      return;
+    }
+    if (content) {
+      store.actions.hydrateFromServer(content, activeConversationId ?? activeAgentId);
+    }
+  }, [content, activeConversationId, activeAgentId, store, isFirstContentMount]);
 
   useEffect(() => {
     if (theme) store.actions.setTheme(theme);

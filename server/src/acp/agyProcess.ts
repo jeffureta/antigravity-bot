@@ -28,6 +28,11 @@ export function isAgyAuthError(err: unknown): boolean {
   );
 }
 
+export function isAcpSessionNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /session not found|unknown session|invalid session/i.test(msg);
+}
+
 export function mapPermissionPolicyToAcpMode(
   policy: PermissionPolicy,
   availableModes: Array<{ id: string; name?: string }>,
@@ -84,7 +89,7 @@ export class AgyBotWorker {
   public readonly botId: string;
   public readonly configHash: string;
   public lastUsedAt: number = Date.now();
-  public sessionId: string | null;
+  public sessionId: string | null = null;
 
   private readonly agyBin: string;
   private readonly extraArgs: string[];
@@ -93,6 +98,10 @@ export class AgyBotWorker {
   private readonly onPersistTranscriptEntry: AgyWorkerOptions["onPersistTranscriptEntry"];
 
   private bot: BotRecord;
+  private persistedSessionId: string | null;
+  private sessionAttached = false;
+  private lastPhase = "idle";
+  private lastRpcMethod: string | null = null;
   private proc: ChildProcessWithoutNullStreams | null = null;
   private rpc: JsonRpcStdioClient | null = null;
   private availableModes: Array<{ id: string; name?: string }> = [];
@@ -106,7 +115,7 @@ export class AgyBotWorker {
   constructor(options: AgyWorkerOptions) {
     this.bot = options.bot;
     this.botId = options.bot.id;
-    this.sessionId = options.bot.antigravity.acpSessionId;
+    this.persistedSessionId = options.bot.antigravity.acpSessionId;
     this.configHash = computeWorkerConfigHash(options.bot);
     this.agyBin = options.agyBin ?? resolveAgyBinary();
     this.extraArgs = options.extraArgs ?? [];
@@ -123,21 +132,32 @@ export class AgyBotWorker {
     return Boolean(this.proc && !this.proc.killed && this.rpc && !this.rpc.isClosed());
   }
 
+  public getStderrTail(): string {
+    return this.rpc?.getStderrTail() ?? "";
+  }
+
+  public getLastRpcPhase(): { phase: string; rpcMethod: string | null } {
+    return { phase: this.lastPhase, rpcMethod: this.lastRpcMethod };
+  }
+
   public updateBotSnapshot(bot: BotRecord): void {
     this.bot = bot;
+    this.persistedSessionId = bot.antigravity.acpSessionId;
   }
 
   public async ensureReady(): Promise<void> {
-    if (this.isAlive() && this.sessionId) {
+    if (this.isAlive() && this.sessionAttached && this.sessionId) {
       await this.syncModelAndMode();
       return;
     }
 
     if (!this.isAlive()) {
+      this.sessionAttached = false;
+      this.sessionId = null;
       await this.spawnAndInitialize();
     }
 
-    if (!this.sessionId) {
+    if (!this.sessionAttached || !this.sessionId) {
       await this.openOrResumeSession();
     }
 
@@ -145,6 +165,8 @@ export class AgyBotWorker {
   }
 
   private async spawnAndInitialize(): Promise<void> {
+    this.lastPhase = "spawn";
+    this.lastRpcMethod = "initialize";
     const args = [...this.extraArgs, "acp", "--stdio"];
     if (this.bot.antigravity.sandboxEnabled) {
       args.push("--sandbox");
@@ -210,10 +232,12 @@ export class AgyBotWorker {
   private async openOrResumeSession(): Promise<void> {
     if (!this.rpc) throw new Error("RPC not initialized");
 
-    const savedId = this.bot.antigravity.acpSessionId;
+    const savedId = this.persistedSessionId;
     if (savedId && this.supportsResume) {
       for (const method of ["session/resume", "session/load"] as const) {
         try {
+          this.lastPhase = method;
+          this.lastRpcMethod = method;
           const res = (await this.rpc.request(
             method,
             {
@@ -224,6 +248,8 @@ export class AgyBotWorker {
             45_000,
           )) as Record<string, unknown>;
           this.sessionId = (res?.sessionId as string) || savedId;
+          this.persistedSessionId = this.sessionId;
+          this.sessionAttached = true;
           this.captureSessionMetadata(res);
           this.onPersistSessionId(this.botId, this.sessionId);
           return;
@@ -247,6 +273,8 @@ export class AgyBotWorker {
       };
     }
 
+    this.lastPhase = "session/new";
+    this.lastRpcMethod = "session/new";
     const created = (await this.rpc.request("session/new", params, 60_000)) as Record<
       string,
       unknown
@@ -257,6 +285,8 @@ export class AgyBotWorker {
     }
 
     this.sessionId = newId;
+    this.persistedSessionId = newId;
+    this.sessionAttached = true;
     this.captureSessionMetadata(created);
     this.onPersistSessionId(this.botId, newId);
   }
@@ -324,22 +354,59 @@ export class AgyBotWorker {
 
     this.runStart = true;
     let finalText = "";
+    let emittedOutput = false;
     this.activeTurnEmit = (ev) => {
       if (ev.type === "text-delta") {
+        emittedOutput = true;
         finalText += ev.delta;
       }
       emit(ev);
     };
 
     try {
-      await this.rpc.request(
-        "session/prompt",
-        {
-          sessionId: this.sessionId,
-          prompt: [{ type: "text", text }],
-        },
-        0, // Wait until prompt completes or is cancelled
-      );
+      this.lastPhase = "session/prompt";
+      this.lastRpcMethod = "session/prompt";
+      try {
+        await this.rpc.request(
+          "session/prompt",
+          {
+            sessionId: this.sessionId,
+            prompt: [{ type: "text", text }],
+          },
+          0, // Wait until prompt completes or is cancelled
+        );
+      } catch (err) {
+        if (!emittedOutput && isAcpSessionNotFoundError(err)) {
+          // One-shot automatic stale-session recovery
+          this.sessionAttached = false;
+          this.sessionId = null;
+          this.persistedSessionId = null;
+          this.onPersistSessionId(this.botId, null);
+
+          if (!this.isAlive()) {
+            await this.spawnAndInitialize();
+          }
+          await this.openOrResumeSession();
+          await this.syncModelAndMode();
+
+          if (!this.rpc || !this.sessionId) {
+            throw err;
+          }
+
+          this.lastPhase = "session/prompt";
+          this.lastRpcMethod = "session/prompt";
+          await this.rpc.request(
+            "session/prompt",
+            {
+              sessionId: this.sessionId,
+              prompt: [{ type: "text", text }],
+            },
+            0,
+          );
+        } else {
+          throw err;
+        }
+      }
       this.lastUsedAt = Date.now();
       return { finalText, sessionId: this.sessionId };
     } finally {
@@ -360,6 +427,8 @@ export class AgyBotWorker {
     const sessionId = this.sessionId;
     this.rpc = null;
     this.proc = null;
+    this.sessionAttached = false;
+    this.sessionId = null;
 
     if (!proc) return;
 

@@ -4,7 +4,7 @@ import {
   useGrokBotContent,
   useGrokBotStore,
 } from "../../lib/grok-bot/store";
-import { useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
+import { useBrowserSpeech } from "../../lib/voice/browserSpeechEngine";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 
 const cn = (...values: Array<string | false | null | undefined>) =>
@@ -14,7 +14,7 @@ export function ChatHeader() {
   const agent = useActiveAgent();
   const content = useGrokBotContent();
   const { state, actions } = useGrokBotStore();
-  const { playback } = useRobotSpeech();
+  const { playback } = useBrowserSpeech();
   const isSpeaking =
     playback.status === "speaking" && playback.speakingAgentId === agent?.id;
   const isWorking = Boolean(agent?.isRunning || agent?.isComposingMessage);

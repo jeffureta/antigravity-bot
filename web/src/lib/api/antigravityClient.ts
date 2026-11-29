@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { classifyTurnError } from "../../../../shared/errorFormatting";
 import type {
   ActiveTurnSnapshot,
   ApprovalDecision,
@@ -8,6 +9,9 @@ import type {
   ModelOption,
   PairingInfoResponse,
   SseTurnEvent,
+  StructuredTurnError,
+  SyncDeltaResponse,
+  SyncStreamEvent,
   TranscriptRecord,
 } from "../../../../shared/types";
 import type {
@@ -16,7 +20,34 @@ import type {
   GrokBotReplyStreamInput,
 } from "../grok-bot/types";
 
+export const CLIENT_INSTANCE_ID =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? `web-${crypto.randomUUID()}`
+    : `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+export class ApiHttpError extends Error {
+  public readonly status: number;
+  public readonly body: Record<string, unknown>;
+
+  constructor(status: number, message: string, body: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export function isNetworkOrRestartError(err: unknown): boolean {
+  if (err instanceof ApiHttpError) {
+    return err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  if (err instanceof TypeError) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /failed to fetch|network|load failed|connection/i.test(msg);
+}
+
 export interface HydrateBotsPayload {
+  syncRev: number;
   bots: BotRecord[];
   transcripts: Record<string, TranscriptRecord[]>;
   activeTurns: Record<string, ActiveTurnSnapshot>;
@@ -29,12 +60,17 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      "X-Client-Id": CLIENT_INSTANCE_ID,
       ...(init?.headers ?? {}),
     },
   });
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);
+    throw new ApiHttpError(
+      res.status,
+      typeof data.error === "string" ? data.error : `Request failed (${res.status})`,
+      data,
+    );
   }
   return data as T;
 }
@@ -58,6 +94,8 @@ export const antigravityApi = {
   getModels: (refresh = false) =>
     apiJson<{ models: ModelOption[] }>(`/api/models${refresh ? "?refresh=1" : ""}`),
   getBots: () => apiJson<HydrateBotsPayload>("/api/bots"),
+  getSyncChanges: (sinceRev: number) =>
+    apiJson<SyncDeltaResponse>(`/api/sync/changes?sinceRev=${Math.max(0, Math.floor(sinceRev))}`),
   createBot: (input: { name: string; title?: string; systemPrompt?: string }) =>
     apiJson<{ bot: BotRecord }>("/api/bots", {
       method: "POST",
@@ -100,6 +138,7 @@ export const antigravityApi = {
 async function* parseSseStream(
   response: Response,
   signal: AbortSignal,
+  botId: string,
 ): AsyncIterable<GrokBotReplyStreamEvent> {
   if (!response.body) return;
   const reader = response.body.getReader();
@@ -148,14 +187,22 @@ async function* parseSseStream(
           } else if (ev.type === "approval-resolved") {
             yield ev;
           } else if (ev.type === "error") {
+            const structured: StructuredTurnError =
+              ev.structured ??
+              classifyTurnError({
+                message: ev.message,
+                botId,
+                code: ev.code,
+                authRequired: ev.authRequired,
+                phase: "sse/turn",
+              });
             yield {
-              type: "done",
-              content: ev.authRequired
-                ? `Antigravity authentication required. Run \`agy acp --login\` on your Mac.\n\n(${ev.message})`
-                : `Error: ${ev.message}`,
+              type: "error",
+              entryId: ev.entryId,
+              error: structured,
             };
           } else if (ev.type === "done") {
-            yield { type: "done", content: ev.content };
+            yield { type: "done", content: ev.content, acpSessionId: ev.acpSessionId };
           }
         }
       }
@@ -165,6 +212,117 @@ async function* parseSseStream(
   }
 }
 
+export async function subscribeToActiveTurnEvents(
+  botId: string,
+  signal: AbortSignal,
+): Promise<AsyncIterable<GrokBotReplyStreamEvent>> {
+  const res = await fetch(`/api/bots/${encodeURIComponent(botId)}/events`, {
+    credentials: "include",
+    cache: "no-store",
+    signal,
+  });
+  if (!res.ok) {
+    throw new ApiHttpError(res.status, `Failed to attach to active turn (${res.status})`);
+  }
+  return parseSseStream(res, signal, botId);
+}
+
+export function openSyncStream(
+  onEvent: (event: SyncStreamEvent) => void,
+  onConnectionChange: (connected: boolean, unauthorized?: boolean) => void,
+): () => void {
+  let closed = false;
+  let retryAttempt = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeController: AbortController | null = null;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delays = [2000, 4000, 8000, 15000];
+    const delay = delays[Math.min(retryAttempt, delays.length - 1)];
+    retryAttempt += 1;
+    retryTimer = setTimeout(() => {
+      void connect();
+    }, delay);
+  };
+
+  const connect = async () => {
+    if (closed) return;
+    activeController = new AbortController();
+    try {
+      const res = await fetch(
+        `/api/sync/stream?clientId=${encodeURIComponent(CLIENT_INSTANCE_ID)}`,
+        {
+          credentials: "include",
+          cache: "no-store",
+          signal: activeController.signal,
+        },
+      );
+
+      if (res.status === 401) {
+        onConnectionChange(false, true);
+        return;
+      }
+
+      if (!res.ok || !res.body) {
+        onConnectionChange(false, false);
+        scheduleReconnect();
+        return;
+      }
+
+      retryAttempt = 0;
+      onConnectionChange(true, false);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (!closed) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let sepIndex: number;
+        while ((sepIndex = buffer.indexOf("\n\n")) !== -1) {
+          const frame = buffer.slice(0, sepIndex).trim();
+          buffer = buffer.slice(sepIndex + 2);
+          if (!frame) continue;
+
+          for (const line of frame.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            try {
+              const ev = JSON.parse(raw) as SyncStreamEvent;
+              onEvent(ev);
+            } catch {
+              // Ignore malformed SSE frame
+            }
+          }
+        }
+      }
+
+      if (!closed) {
+        onConnectionChange(false, false);
+        scheduleReconnect();
+      }
+    } catch {
+      if (!closed) {
+        onConnectionChange(false, false);
+        scheduleReconnect();
+      }
+    }
+  };
+
+  void connect();
+
+  return () => {
+    closed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    activeController?.abort();
+  };
+}
+
 export const antigravityReplyAdapter: GrokBotReplyAdapter = {
   async stream(input: GrokBotReplyStreamInput) {
     const res = await fetch(
@@ -172,9 +330,13 @@ export const antigravityReplyAdapter: GrokBotReplyAdapter = {
       {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Client-Id": CLIENT_INSTANCE_ID,
+        },
         body: JSON.stringify({
           text: input.message.text,
+          clientMessageId: input.clientMessageId,
         }),
         signal: input.signal,
       },
@@ -182,10 +344,14 @@ export const antigravityReplyAdapter: GrokBotReplyAdapter = {
 
     if (!res.ok) {
       const errData = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errData.error ?? `Turn failed (${res.status})`);
+      throw new ApiHttpError(
+        res.status,
+        errData.error ?? `Turn failed (${res.status})`,
+        errData,
+      );
     }
 
-    return parseSseStream(res, input.signal);
+    return parseSseStream(res, input.signal, input.agentId);
   },
 };
 

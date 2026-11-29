@@ -186,10 +186,75 @@
   border-top: 0.5px solid var(--grok-bot-sidebar-separator);
 }
 
-@media (hover: none), (pointer: coarse) {
-  .baby-grok-bot-message-action.baby-grok-bot-message-action--speak {
-    display: inline-flex;
-  }
+[data-grok-bot-mobile-app] .baby-grok-bot-message-actions {
+  opacity: 0.85;
+  pointer-events: auto;
+}
+
+[data-grok-bot-mobile-app] .baby-grok-bot-message-action {
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+[data-grok-bot-mobile-app] .baby-grok-bot-message-action--icon {
+  min-width: 36px;
+  padding: 6px 9px;
+}
+
+.baby-grok-bot-delivery-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--grok-bot-text-warning) 45%, var(--grok-bot-border-default));
+  background: color-mix(in srgb, var(--grok-bot-text-warning) 12%, var(--grok-bot-bg-elevated));
+  color: var(--grok-bot-text-warning);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.baby-grok-bot-delivery-pill:hover,
+.baby-grok-bot-delivery-pill:focus-visible {
+  background: color-mix(in srgb, var(--grok-bot-text-warning) 20%, var(--grok-bot-bg-elevated));
+  outline: none;
+}
+
+.baby-grok-bot-error-card {
+  border-color: color-mix(in srgb, var(--grok-bot-text-warning) 35%, var(--grok-bot-border-default));
+}
+
+.baby-grok-bot-sync-banner {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 250;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--grok-bot-border-default);
+  background: color-mix(in srgb, var(--grok-bot-bg-elevated) 92%, transparent);
+  color: var(--cursor-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+  backdrop-filter: blur(14px);
+}
+
+.baby-grok-bot-sync-banner__retry {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--grok-bot-fill-accent);
+  color: var(--grok-bot-bubble-user-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .baby-grok-bot-create-conversation-sheet-layer {

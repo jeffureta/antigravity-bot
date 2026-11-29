@@ -7,7 +7,7 @@ import {
   useGrokBotSlots,
   useGrokBotStore,
 } from "../../lib/grok-bot/store";
-import { useRobotSpeech } from "../../lib/voice/robotSpeechEngine";
+import { useBrowserSpeech } from "../../lib/voice/browserSpeechEngine";
 import { AgentAvatar, GrokBotIcon } from "./AgentAvatar";
 import { GrokBotTranscript } from "./GrokBotTranscript";
 import { MobileComposer } from "./MobileComposer";
@@ -28,7 +28,7 @@ export function MobileChat({
   const state = useGrokBotStore();
   const actions = useGrokBotActions();
   const slots = useGrokBotSlots();
-  const { playback } = useRobotSpeech();
+  const { playback } = useBrowserSpeech();
   const isSpeaking =
     playback.status === "speaking" && playback.speakingAgentId === agent.id;
   const ChatHeaderSlot = slots.chatHeader;

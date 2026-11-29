@@ -6,6 +6,7 @@ import type {
 } from "react";
 import { FEATURES } from "../../config/featureFlags";
 import { useActiveAgent, useGrokBotStore } from "../../lib/grok-bot/store";
+import { localDb } from "../../lib/storage/localDb";
 import {
   isGrokBotObjectUrlPreview,
   withoutGrokBotTransientPreview,
@@ -141,9 +142,21 @@ export function Composer() {
     setMentionQuery(context.query);
   };
 
+  const draftTimerRef = useRef<number | null>(null);
   const syncEditor = () => {
     syncEmpty();
     syncMentions();
+    const botId = agent?.id;
+    const editor = editorRef.current;
+    if (!botId || !editor) return;
+    const text = readEditorText(editor);
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = null;
+      void localDb.saveDraft(botId, text);
+    }, 150);
   };
 
   const insertTextAtCaret = (text: string) => {
@@ -245,6 +258,13 @@ export function Composer() {
       attachments: attachments.map(withoutGrokBotTransientPreview),
     };
     actions.sendMessage(outgoing);
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    if (agent?.id) {
+      void localDb.clearDraft(agent.id);
+    }
     editor.replaceChildren();
     clearAttachments();
     closeMentions();
@@ -315,6 +335,24 @@ export function Composer() {
     },
     [],
   );
+
+  useEffect(() => {
+    const botId = agent?.id;
+    const editor = editorRef.current;
+    if (!botId || !editor) return;
+    let cancelled = false;
+    void localDb.getDraft(botId).then((savedDraft) => {
+      if (cancelled || !editorRef.current) return;
+      const current = readEditorText(editorRef.current);
+      if (!current && savedDraft) {
+        editorRef.current.textContent = savedDraft;
+        syncEmpty();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [agent?.id]);
 
   useEffect(() => {
     if (state.scriptedComposerText === null) return;

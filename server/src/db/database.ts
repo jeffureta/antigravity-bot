@@ -108,12 +108,58 @@ export class BotDatabase {
         bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
         kind TEXT NOT NULL,
         timestamp_ms INTEGER NOT NULL,
+        updated_rev INTEGER NOT NULL DEFAULT 0,
         payload_json TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_transcript_bot_seq
         ON transcript_entries(bot_id, seq);
+
+      CREATE TABLE IF NOT EXISTS sync_meta (
+        key TEXT PRIMARY KEY,
+        value INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sync_clears (
+        bot_id TEXT PRIMARY KEY,
+        cleared_rev INTEGER NOT NULL
+      );
     `);
+
+    const cols = this.db.prepare("PRAGMA table_info(transcript_entries)").all() as Array<{
+      name: string;
+    }>;
+    const hasUpdatedRev = cols.some((c) => c.name === "updated_rev");
+    if (!hasUpdatedRev) {
+      this.db.exec(`
+        ALTER TABLE transcript_entries ADD COLUMN updated_rev INTEGER NOT NULL DEFAULT 0;
+      `);
+    }
+
+    this.db.exec(`
+      UPDATE transcript_entries SET updated_rev = seq WHERE updated_rev = 0;
+      CREATE INDEX IF NOT EXISTS idx_transcript_updated_rev
+        ON transcript_entries(updated_rev);
+      INSERT OR IGNORE INTO sync_meta (key, value)
+      VALUES (
+        'rev',
+        COALESCE((SELECT MAX(MAX(seq), MAX(updated_rev)) FROM transcript_entries), 0)
+      );
+    `);
+  }
+
+  public getSyncRev(): number {
+    const row = this.db
+      .prepare("SELECT value FROM sync_meta WHERE key = 'rev'")
+      .get() as { value: number } | undefined;
+    return Number(row?.value ?? 0);
+  }
+
+  private nextSyncRev(): number {
+    this.db
+      .prepare("UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'")
+      .run();
+    return this.getSyncRev();
   }
 
   private seedStarterBotsIfEmpty(): void {
@@ -262,6 +308,7 @@ export class BotDatabase {
         timestampMs,
       );
 
+    this.nextSyncRev();
     return this.getBot(id)!;
   }
 
@@ -326,56 +373,69 @@ export class BotDatabase {
         id,
       );
 
+    this.nextSyncRev();
     return this.getBot(id);
   }
 
   public deleteBot(id: string): boolean {
     const res = this.db.prepare("DELETE FROM bots WHERE id = ?").run(id);
-    return res.changes > 0;
+    if (res.changes > 0) {
+      this.nextSyncRev();
+      return true;
+    }
+    return false;
+  }
+
+  private rowToTranscript(row: Record<string, unknown>): TranscriptRecord {
+    return {
+      id: String(row.id),
+      botId: String(row.bot_id),
+      kind: row.kind as TranscriptRecord["kind"],
+      timestampMs: Number(row.timestamp_ms),
+      updatedRev: Number(row.updated_rev ?? 0),
+      payload: JSON.parse(String(row.payload_json)) as Record<string, unknown>,
+    };
   }
 
   public listTranscript(botId: string): TranscriptRecord[] {
     const rows = this.db
-      .prepare("SELECT id, bot_id, kind, timestamp_ms, payload_json FROM transcript_entries WHERE bot_id = ? ORDER BY seq ASC")
+      .prepare(
+        "SELECT id, bot_id, kind, timestamp_ms, updated_rev, payload_json FROM transcript_entries WHERE bot_id = ? ORDER BY seq ASC",
+      )
       .all(botId) as Array<Record<string, unknown>>;
 
-    return rows.map((r) => ({
-      id: String(r.id),
-      botId: String(r.bot_id),
-      kind: r.kind as TranscriptRecord["kind"],
-      timestampMs: Number(r.timestamp_ms),
-      payload: JSON.parse(String(r.payload_json)) as Record<string, unknown>,
-    }));
+    return rows.map((r) => this.rowToTranscript(r));
   }
 
   public listAllTranscripts(): Record<string, TranscriptRecord[]> {
     const rows = this.db
-      .prepare("SELECT id, bot_id, kind, timestamp_ms, payload_json FROM transcript_entries ORDER BY seq ASC")
+      .prepare(
+        "SELECT id, bot_id, kind, timestamp_ms, updated_rev, payload_json FROM transcript_entries ORDER BY seq ASC",
+      )
       .all() as Array<Record<string, unknown>>;
 
     const out: Record<string, TranscriptRecord[]> = {};
     for (const r of rows) {
-      const botId = String(r.bot_id);
-      if (!out[botId]) out[botId] = [];
-      out[botId].push({
-        id: String(r.id),
-        botId,
-        kind: r.kind as TranscriptRecord["kind"],
-        timestampMs: Number(r.timestamp_ms),
-        payload: JSON.parse(String(r.payload_json)) as Record<string, unknown>,
-      });
+      const rec = this.rowToTranscript(r);
+      if (!out[rec.botId]) out[rec.botId] = [];
+      out[rec.botId].push(rec);
     }
     return out;
   }
 
-  public upsertTranscriptEntry(entry: TranscriptRecord): void {
+  public upsertTranscriptEntry(entry: TranscriptRecord): {
+    entry: TranscriptRecord;
+    syncRev: number;
+  } {
+    const syncRev = this.nextSyncRev();
     this.db
       .prepare(
-        `INSERT INTO transcript_entries (id, bot_id, kind, timestamp_ms, payload_json)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO transcript_entries (id, bot_id, kind, timestamp_ms, updated_rev, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            kind = excluded.kind,
            timestamp_ms = excluded.timestamp_ms,
+           updated_rev = excluded.updated_rev,
            payload_json = excluded.payload_json`,
       )
       .run(
@@ -383,11 +443,67 @@ export class BotDatabase {
         entry.botId,
         entry.kind,
         entry.timestampMs,
+        syncRev,
         JSON.stringify(entry.payload),
       );
+    return {
+      entry: { ...entry, updatedRev: syncRev },
+      syncRev,
+    };
   }
 
-  public clearTranscript(botId: string): void {
+  public clearTranscript(botId: string): number {
     this.db.prepare("DELETE FROM transcript_entries WHERE bot_id = ?").run(botId);
+    const syncRev = this.nextSyncRev();
+    this.db
+      .prepare(
+        `INSERT INTO sync_clears (bot_id, cleared_rev)
+         VALUES (?, ?)
+         ON CONFLICT(bot_id) DO UPDATE SET cleared_rev = excluded.cleared_rev`,
+      )
+      .run(botId, syncRev);
+    return syncRev;
+  }
+
+  public listTranscriptChangesSince(sinceRev: number): {
+    syncRev: number;
+    fullReset: boolean;
+    updatedEntries: TranscriptRecord[];
+    clearedBotIds: string[];
+  } {
+    const syncRev = this.getSyncRev();
+    const safeSince = Number.isFinite(sinceRev) && sinceRev >= 0 ? Math.floor(sinceRev) : 0;
+
+    if (safeSince > syncRev) {
+      // Client cursor is ahead of DB (e.g. DB reset) -> full resync
+      const rows = this.db
+        .prepare(
+          "SELECT id, bot_id, kind, timestamp_ms, updated_rev, payload_json FROM transcript_entries ORDER BY seq ASC",
+        )
+        .all() as Array<Record<string, unknown>>;
+      return {
+        syncRev,
+        fullReset: true,
+        updatedEntries: rows.map((r) => this.rowToTranscript(r)),
+        clearedBotIds: [],
+      };
+    }
+
+    const updatedRows = this.db
+      .prepare(
+        "SELECT id, bot_id, kind, timestamp_ms, updated_rev, payload_json FROM transcript_entries WHERE updated_rev > ? ORDER BY seq ASC",
+      )
+      .all(safeSince) as Array<Record<string, unknown>>;
+
+    const clearRows = this.db
+      .prepare("SELECT bot_id FROM sync_clears WHERE cleared_rev > ?")
+      .all(safeSince) as Array<{ bot_id: string }>;
+
+    return {
+      syncRev,
+      fullReset: false,
+      updatedEntries: updatedRows.map((r) => this.rowToTranscript(r)),
+      clearedBotIds: clearRows.map((r) => String(r.bot_id)),
+    };
   }
 }

@@ -5,7 +5,7 @@ import type {
   MouseEvent as ReactMouseEvent,
 } from "react";
 import { useGrokBotStore } from "../../lib/grok-bot/store";
-import { robotSpeechEngine } from "../../lib/voice/robotSpeechEngine";
+import { browserSpeechEngine } from "../../lib/voice/browserSpeechEngine";
 import type {
   GrokBotContextMenuState,
   GrokBotContextMenuTarget,
@@ -101,6 +101,8 @@ export function entryMenuText(entry: GrokBotTranscriptEntry): string {
       return [entry.title, entry.inputSummary, entry.output].filter(Boolean).join("\n");
     case "approval":
       return [entry.toolTitle, entry.toolDetail].filter(Boolean).join("\n");
+    case "error":
+      return entry.error.debugToken;
   }
 }
 
@@ -329,24 +331,28 @@ export function ContextMenu({ className }: ContextMenuProps) {
     }
   } else if (target?.kind === "message" && messageEntry) {
     label = agent?.isGroup ? "Group message" : "Message";
-    const isSpeakingEntry =
-      robotSpeechEngine.getPlayback().status !== "idle" &&
-      robotSpeechEngine.getPlayback().speakingEntryId === messageEntry.id;
-    menuActions.push({
-      id: "speak-message",
-      label: isSpeakingEntry ? "Stop reading" : "Read aloud",
-      onSelect: () => {
-        if (isSpeakingEntry) {
-          robotSpeechEngine.stop();
-        } else {
-          void robotSpeechEngine.speak({
-            entryId: messageEntry.id,
-            agentId: target.agentId,
-            text: entryMenuText(messageEntry),
-          });
-        }
-      },
-    });
+    const isUserMessage =
+      messageEntry.kind === "message" && messageEntry.role === "user";
+    if (!isUserMessage) {
+      const isSpeakingEntry =
+        browserSpeechEngine.getPlayback().status !== "idle" &&
+        browserSpeechEngine.getPlayback().speakingEntryId === messageEntry.id;
+      menuActions.push({
+        id: "speak-message",
+        label: isSpeakingEntry ? "Stop reading" : "Read aloud",
+        onSelect: () => {
+          if (isSpeakingEntry) {
+            browserSpeechEngine.stop();
+          } else {
+            void browserSpeechEngine.speak({
+              entryId: messageEntry.id,
+              agentId: target.agentId,
+              text: entryMenuText(messageEntry),
+            });
+          }
+        },
+      });
+    }
     menuActions.push({
       id: "copy-message",
       label: "Copy message",
