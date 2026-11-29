@@ -8,6 +8,10 @@ import type {
   DaemonHealth,
   ModelOption,
   PairingInfoResponse,
+  PushNotifyResponse,
+  PushStatusResponse,
+  PushSubscriptionInput,
+  SiriSetupInfo,
   SseTurnEvent,
   StructuredTurnError,
   SyncDeltaResponse,
@@ -133,6 +137,32 @@ export const antigravityApi = {
         body: JSON.stringify(payload),
       },
     ),
+  getSiriSetup: () => apiJson<SiriSetupInfo>("/api/siri/setup"),
+  updateSiriConfig: (publicUrl: string | null) =>
+    apiJson<{ ok: boolean }>("/api/siri/config", {
+      method: "PATCH",
+      body: JSON.stringify({ publicUrl }),
+    }),
+  rotateSiriToken: () =>
+    apiJson<{ ok: boolean; siriToken: string }>("/api/siri/token/rotate", {
+      method: "POST",
+    }),
+  getPushStatus: () => apiJson<PushStatusResponse>("/api/push/status"),
+  subscribePush: (input: PushSubscriptionInput) =>
+    apiJson<{ ok: boolean }>("/api/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  unsubscribePush: (endpoint: string) =>
+    apiJson<{ ok: boolean }>("/api/push/subscribe", {
+      method: "DELETE",
+      body: JSON.stringify({ endpoint }),
+    }),
+  sendTestPush: (title: string, body: string) =>
+    apiJson<PushNotifyResponse>("/api/push/notify", {
+      method: "POST",
+      body: JSON.stringify({ title, body }),
+    }),
 };
 
 async function* parseSseStream(

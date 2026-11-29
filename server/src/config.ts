@@ -21,6 +21,12 @@ export interface AppPaths {
   configDir: string;
   dbPath: string;
   pairingPath: string;
+  tunnelConfigPath: string;
+  tunnelYamlPath: string;
+  tunnelPlistPath: string;
+  tunnelLogPath: string;
+  vapidPath: string;
+  shortcutsDir: string;
   workspacesDir: string;
   logPath: string;
   plistPath: string;
@@ -33,6 +39,12 @@ export function getAppPaths(customConfigDir?: string): AppPaths {
     configDir,
     dbPath: path.join(configDir, "antigravity-bot.db"),
     pairingPath: path.join(configDir, "pairing.json"),
+    tunnelConfigPath: path.join(configDir, "tunnel.json"),
+    tunnelYamlPath: path.join(configDir, "tunnel.yaml"),
+    tunnelPlistPath: path.join(home, "Library", "LaunchAgents", "io.github.jeffureta.antigravity-bot-tunnel.plist"),
+    tunnelLogPath: path.join(home, "Library", "Logs", "antigravity-bot-tunnel.log"),
+    vapidPath: path.join(configDir, "vapid.json"),
+    shortcutsDir: path.join(configDir, "shortcuts"),
     workspacesDir: path.join(configDir, "workspaces"),
     logPath: path.join(home, "Library", "Logs", "antigravity-bot.log"),
     plistPath: path.join(home, "Library", "LaunchAgents", `${SERVICE_LABEL}.plist`),

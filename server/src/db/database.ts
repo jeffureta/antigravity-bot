@@ -6,6 +6,8 @@ import type {
   BotAvatarModel,
   BotRecord,
   PermissionPolicy,
+  PushSubscriptionInput,
+  PushSubscriptionRecord,
   TranscriptRecord,
 } from "../../../shared/types.js";
 import { ensureDirSecure } from "../config.js";
@@ -118,6 +120,15 @@ export class BotDatabase {
       CREATE TABLE IF NOT EXISTS sync_meta (
         key TEXT PRIMARY KEY,
         value INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        endpoint TEXT PRIMARY KEY,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        label TEXT,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS sync_clears (
@@ -384,6 +395,49 @@ export class BotDatabase {
       return true;
     }
     return false;
+  }
+
+  public upsertPushSubscription(input: PushSubscriptionInput): PushSubscriptionRecord {
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO push_subscriptions (endpoint, p256dh, auth, label, created_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET
+           p256dh = excluded.p256dh,
+           auth = excluded.auth,
+           label = coalesce(excluded.label, push_subscriptions.label),
+           last_used_at = excluded.last_used_at`,
+      )
+      .run(input.endpoint, input.keys.p256dh, input.keys.auth, input.label ?? null, now, now);
+
+    return {
+      endpoint: input.endpoint,
+      p256dh: input.keys.p256dh,
+      auth: input.keys.auth,
+      label: input.label ?? null,
+      createdAt: now,
+      lastUsedAt: now,
+    };
+  }
+
+  public listPushSubscriptions(): PushSubscriptionRecord[] {
+    const rows = this.db
+      .prepare("SELECT endpoint, p256dh, auth, label, created_at, last_used_at FROM push_subscriptions ORDER BY created_at DESC")
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      endpoint: String(r.endpoint),
+      p256dh: String(r.p256dh),
+      auth: String(r.auth),
+      label: r.label ? String(r.label) : null,
+      createdAt: Number(r.created_at),
+      lastUsedAt: r.last_used_at ? Number(r.last_used_at) : null,
+    }));
+  }
+
+  public deletePushSubscription(endpoint: string): boolean {
+    const res = this.db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint);
+    return res.changes > 0;
   }
 
   private rowToTranscript(row: Record<string, unknown>): TranscriptRecord {

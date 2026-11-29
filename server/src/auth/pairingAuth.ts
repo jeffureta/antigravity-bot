@@ -9,6 +9,7 @@ export interface StoredPairingCredentials {
   bootstrapToken: string;
   cookieSecret: string;
   sessionTokens: string[];
+  siriToken: string;
   createdAt: string;
 }
 
@@ -43,7 +44,11 @@ export function isDirectLocalhostRequest(req: IncomingMessage): boolean {
   if (
     headers["x-forwarded-for"] !== undefined ||
     headers["forwarded"] !== undefined ||
-    headers["tailscale-user-login"] !== undefined
+    headers["tailscale-user-login"] !== undefined ||
+    headers["cf-connecting-ip"] !== undefined ||
+    headers["cf-ray"] !== undefined ||
+    headers["cf-visitor"] !== undefined ||
+    headers["x-real-ip"] !== undefined
   ) {
     return false;
   }
@@ -84,12 +89,24 @@ export class PairingAuthService {
     return { ...this.creds, sessionTokens: [...this.creds.sessionTokens] };
   }
 
+  public getSiriToken(): string {
+    return this.creds.siriToken;
+  }
+
+  public rotateSiriToken(): string {
+    const nextToken = crypto.randomBytes(32).toString("hex");
+    this.creds.siriToken = nextToken;
+    this.saveCredentials();
+    return nextToken;
+  }
+
   public rotateCredentials(): StoredPairingCredentials {
     this.creds = {
       pin: generateSixDigitPin(),
       bootstrapToken: crypto.randomBytes(16).toString("hex"),
       cookieSecret: crypto.randomBytes(32).toString("hex"),
       sessionTokens: [],
+      siriToken: crypto.randomBytes(32).toString("hex"),
       createdAt: new Date().toISOString(),
     };
     this.failedAttempts.clear();
@@ -167,6 +184,40 @@ export class PairingAuthService {
       return { authenticated: true, isLocalhost: false };
     }
 
+    return { authenticated: false, isLocalhost: false };
+  }
+
+  public validateSiriBearer(
+    req: IncomingMessage,
+    clientIp: string,
+  ): { authenticated: boolean; isLocalhost: boolean } {
+    const isLocalhost = isDirectLocalhostRequest(req);
+    if (isLocalhost) {
+      return { authenticated: true, isLocalhost: true };
+    }
+
+    const check = this.checkRateLimit(clientIp);
+    if (check.limited) {
+      return { authenticated: false, isLocalhost: false };
+    }
+
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+      const bearer = authHeader.slice(7).trim();
+      if (this.safeCompare(bearer, this.creds.siriToken)) {
+        this.failedAttempts.delete(clientIp);
+        return { authenticated: true, isLocalhost: false };
+      }
+    }
+
+    // PWA session cookies are also permitted to call Siri API
+    const cookies = parseCookies(req.headers.cookie);
+    const cookieVal = cookies[SESSION_COOKIE_NAME];
+    if (cookieVal && this.verifySignedCookie(cookieVal)) {
+      return { authenticated: true, isLocalhost: false };
+    }
+
+    this.recordFailedAttempt(clientIp);
     return { authenticated: false, isLocalhost: false };
   }
 
@@ -266,6 +317,13 @@ export class PairingAuthService {
           typeof parsed.cookieSecret === "string" &&
           Array.isArray(parsed.sessionTokens)
         ) {
+          if (typeof parsed.siriToken !== "string" || !parsed.siriToken.trim()) {
+            parsed.siriToken = crypto.randomBytes(32).toString("hex");
+            fs.writeFileSync(this.configPath, JSON.stringify(parsed, null, 2), {
+              encoding: "utf-8",
+              mode: 0o600,
+            });
+          }
           return parsed as StoredPairingCredentials;
         }
       }
@@ -278,6 +336,7 @@ export class PairingAuthService {
       bootstrapToken: crypto.randomBytes(16).toString("hex"),
       cookieSecret: crypto.randomBytes(32).toString("hex"),
       sessionTokens: [],
+      siriToken: crypto.randomBytes(32).toString("hex"),
       createdAt: new Date().toISOString(),
     };
     this.creds = creds;
