@@ -14,21 +14,42 @@ export interface SyncSubscriber {
 
 export class SyncHub implements SyncBroadcaster {
   private readonly subscribers = new Set<SyncSubscriber>();
+  private readonly clientMap = new Map<string, SyncSubscriber>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  private readonly heartbeatIntervalMs: number;
   private getSyncRevFn: () => number = () => 0;
 
   constructor(getSyncRevFn?: () => number, heartbeatIntervalMs: number = 25_000) {
     if (getSyncRevFn) this.getSyncRevFn = getSyncRevFn;
-    if (heartbeatIntervalMs > 0) {
-      this.heartbeatTimer = setInterval(() => {
-        if (this.subscribers.size === 0) return;
-        this.broadcast({
-          type: "heartbeat",
-          syncRev: this.getSyncRevFn(),
-          ts: Date.now(),
-        });
-      }, heartbeatIntervalMs);
-      this.heartbeatTimer.unref();
+    this.heartbeatIntervalMs = heartbeatIntervalMs;
+  }
+
+  public isHeartbeatTimerActive(): boolean {
+    return this.heartbeatTimer !== null;
+  }
+
+  private startHeartbeatIfNeeded(): void {
+    if (this.heartbeatTimer !== null || this.heartbeatIntervalMs <= 0 || this.subscribers.size === 0) {
+      return;
+    }
+    this.heartbeatTimer = setInterval(() => {
+      if (this.subscribers.size === 0) {
+        this.stopHeartbeat();
+        return;
+      }
+      this.broadcast({
+        type: "heartbeat",
+        syncRev: this.getSyncRevFn(),
+        ts: Date.now(),
+      });
+    }, this.heartbeatIntervalMs);
+    this.heartbeatTimer.unref();
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
   }
 
@@ -37,9 +58,30 @@ export class SyncHub implements SyncBroadcaster {
   }
 
   public subscribe(sub: SyncSubscriber): () => void {
+    // If a connection from this clientId already exists, close it cleanly first to prevent leaking sockets
+    const existing = this.clientMap.get(sub.clientId);
+    if (existing) {
+      try {
+        existing.close?.();
+      } catch {
+        // Ignore
+      }
+      this.subscribers.delete(existing);
+      this.clientMap.delete(sub.clientId);
+    }
+
     this.subscribers.add(sub);
+    this.clientMap.set(sub.clientId, sub);
+    this.startHeartbeatIfNeeded();
+
     return () => {
       this.subscribers.delete(sub);
+      if (this.clientMap.get(sub.clientId) === sub) {
+        this.clientMap.delete(sub.clientId);
+      }
+      if (this.subscribers.size === 0) {
+        this.stopHeartbeat();
+      }
     };
   }
 
@@ -53,7 +95,13 @@ export class SyncHub implements SyncBroadcaster {
         sub.send(event);
       } catch {
         this.subscribers.delete(sub);
+        if (this.clientMap.get(sub.clientId) === sub) {
+          this.clientMap.delete(sub.clientId);
+        }
       }
+    }
+    if (this.subscribers.size === 0) {
+      this.stopHeartbeat();
     }
   }
 

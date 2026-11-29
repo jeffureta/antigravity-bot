@@ -292,9 +292,12 @@ async function handleApiRequest(
 
   if (method === "GET" && pathname === "/api/sync/stream") {
     const clientId = url.searchParams.get("clientId") || `client-${crypto.randomUUID()}`;
+    req.socket?.setNoDelay(true);
+    req.socket?.setKeepAlive(true, 15_000);
+
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "no-cache, no-transform, private",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
