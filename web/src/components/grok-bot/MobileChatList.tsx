@@ -530,7 +530,7 @@ export function MobileChatList({
 
       <nav
         aria-label="Mobile navigation"
-        className="baby-grok-bot-mobile-dock pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-3"
+        className="baby-grok-bot-mobile-dock pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-3"
       >
         <div className="baby-grok-bot-mobile-dock__pill pointer-events-auto flex w-full max-w-sm items-center justify-between gap-1.5 rounded-full border border-[var(--grok-bot-border-default)] bg-[var(--grok-bot-raised-fill)] p-1.5 shadow-xl backdrop-blur-2xl">
           <button

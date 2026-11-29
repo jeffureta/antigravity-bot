@@ -3,6 +3,7 @@ import { FEATURES } from "../../config/featureFlags";
 import { BabyGrokBot } from "../BabyGrokBot";
 import { useGrokBotActions, useGrokBotStore } from "../../lib/grok-bot/store";
 import { isDarkTheme, useResolvedBabyGrokBotTheme } from "../../lib/theme";
+import { resolveMobileViewportState, type MobileViewportState } from "../../lib/grok-bot/mobileViewport";
 import { AgentSettingsPanel } from "./AgentSettingsPanel";
 import { ContextMenu } from "./ContextMenu";
 import { CreateConversationSheet } from "./CreateConversationSheet";
@@ -15,56 +16,64 @@ import { MobileChatList } from "./MobileChatList";
 type MobileScreen = "list" | "chat";
 
 type MobileViewportStyle = CSSProperties & {
-  "--grok-bot-mobile-viewport-height": string;
-  "--grok-bot-mobile-viewport-top": string;
+  "--grok-bot-mobile-viewport-height"?: string;
+  "--grok-bot-mobile-viewport-top"?: string;
 };
 
-interface MobileViewportMetrics {
-  height: number | null;
-  offsetTop: number;
-}
-
-function useMobileViewport(): MobileViewportMetrics {
-  const [metrics, setMetrics] = useState<MobileViewportMetrics>(() => {
+function useMobileViewport(): MobileViewportState {
+  const [state, setState] = useState<MobileViewportState>(() => {
     if (typeof window === "undefined") {
-      return { height: null, offsetTop: 0 };
+      return { isKeyboardOpen: false, viewportHeightPx: null, offsetTopPx: 0 };
     }
 
-    return {
-      height: window.visualViewport?.height ?? null,
-      offsetTop: window.visualViewport?.offsetTop ?? 0,
-    };
+    return resolveMobileViewportState({
+      windowInnerHeight: window.innerHeight,
+      visualViewport: window.visualViewport
+        ? {
+            height: window.visualViewport.height,
+            offsetTop: window.visualViewport.offsetTop,
+          }
+        : null,
+    });
   });
 
   useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
+    if (typeof window === "undefined") return;
 
     let frame = 0;
     const sync = () => {
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
-        setMetrics({
-          height: viewport.height,
-          offsetTop: viewport.offsetTop,
-        });
+        setState(
+          resolveMobileViewportState({
+            windowInnerHeight: window.innerHeight,
+            visualViewport: window.visualViewport
+              ? {
+                  height: window.visualViewport.height,
+                  offsetTop: window.visualViewport.offsetTop,
+                }
+              : null,
+          }),
+        );
       });
     };
 
     sync();
-    viewport.addEventListener("resize", sync);
-    viewport.addEventListener("scroll", sync);
+    window.visualViewport?.addEventListener("resize", sync);
+    window.visualViewport?.addEventListener("scroll", sync);
+    window.addEventListener("resize", sync);
     window.addEventListener("orientationchange", sync);
 
     return () => {
       window.cancelAnimationFrame(frame);
-      viewport.removeEventListener("resize", sync);
-      viewport.removeEventListener("scroll", sync);
+      window.visualViewport?.removeEventListener("resize", sync);
+      window.visualViewport?.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
       window.removeEventListener("orientationchange", sync);
     };
   }, []);
 
-  return metrics;
+  return state;
 }
 
 export interface GrokBotMobileAppProps {
@@ -169,19 +178,22 @@ export function GrokBotMobileApp({
   };
 
   const viewport = useMobileViewport();
-  const viewportStyle: MobileViewportStyle = {
-    "--grok-bot-mobile-viewport-height":
-      viewport.height === null ? "100dvh" : `${viewport.height}px`,
-    "--grok-bot-mobile-viewport-top": `${viewport.offsetTop}px`,
-  };
+  const viewportStyle: MobileViewportStyle = viewport.isKeyboardOpen && viewport.viewportHeightPx !== null
+    ? {
+        "--grok-bot-mobile-viewport-height": `${viewport.viewportHeightPx}px`,
+        "--grok-bot-mobile-viewport-top": `${viewport.offsetTopPx}px`,
+      }
+    : {};
 
   return (
     <div
       className={cn(
-        "baby-grok-bot-mobile-root fixed left-0 right-0 z-50 overflow-hidden bg-[var(--grok-bot-bg-editor)]",
+        "baby-grok-bot-mobile-root fixed inset-0 z-50 overflow-hidden bg-[var(--grok-bot-bg-editor)]",
+        viewport.isKeyboardOpen && "baby-grok-bot-mobile-root--keyboard-open",
         className,
       )}
       data-grok-bot-mobile-app=""
+      data-keyboard-open={viewport.isKeyboardOpen ? "true" : "false"}
       data-mobile-screen={screen}
       style={viewportStyle}
     >
