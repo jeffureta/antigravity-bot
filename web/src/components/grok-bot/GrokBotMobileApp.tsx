@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { FEATURES } from "../../config/featureFlags";
 import { BabyGrokBot } from "../BabyGrokBot";
 import { useGrokBotActions, useGrokBotStore } from "../../lib/grok-bot/store";
@@ -89,7 +89,6 @@ export function GrokBotMobileApp({
     agentId: string;
     text: string;
   } | null>(null);
-  const prefillSeqRef = useRef(1);
 
   const visibleAgents = state.agents.filter(
     (agent) => !state.hiddenAgentIds.has(agent.id),
@@ -113,14 +112,6 @@ export function GrokBotMobileApp({
   const openAgent = (agentId: string) => {
     setIsCreateMenuOpen(false);
     actions.openAgent(agentId);
-    setScreen("chat");
-  };
-
-  const handleQuickPrompt = (agentId: string, prompt: string) => {
-    setIsCreateMenuOpen(false);
-    actions.openAgent(agentId);
-    prefillSeqRef.current += 1;
-    setPendingPrefill({ id: prefillSeqRef.current, agentId, text: prompt });
     setScreen("chat");
   };
 
@@ -215,7 +206,6 @@ export function GrokBotMobileApp({
                   onOpenSettings={() =>
                     actions.openSettings(activeAgent?.botId ?? activeAgent?.id)
                   }
-                  onQuickPrompt={handleQuickPrompt}
                   onToggleTheme={() =>
                     actions.setTheme(
                       isDarkTheme(resolvedTheme)

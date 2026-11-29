@@ -168,13 +168,12 @@ function makeMobileHubContent(agents: GrokBotAgent[]): GrokBotContent {
 }
 
 describe("Increment C: Modern Mobile Hub, Inline Sync Status, Search & Bottom Thumb Bar", () => {
-  it("renders spacious cards with stripped markdown, inline status + retry, quick-start prompts, and bottom thumb bar", () => {
+  it("renders spacious cards with stripped markdown, inline status + retry, NO quick start, and bottom thumb bar", () => {
     const agents = makeMobileHubAgents();
     const onOpenAgent = vi.fn();
     const onOpenCreate = vi.fn();
     const onOpenSettings = vi.fn();
     const onToggleTheme = vi.fn();
-    const onQuickPrompt = vi.fn();
     const onRetry = vi.fn();
 
     const { SyncStatusProvider } = syncStatusModule;
@@ -189,7 +188,6 @@ describe("Increment C: Modern Mobile Hub, Inline Sync Status, Search & Bottom Th
             onOpenAgent={onOpenAgent}
             onOpenCreate={onOpenCreate}
             onOpenSettings={onOpenSettings}
-            onQuickPrompt={onQuickPrompt}
             onToggleTheme={onToggleTheme}
             title="Antigravity Bot"
             viewer={{ name: "You", initials: "YO" }}
@@ -224,59 +222,26 @@ describe("Increment C: Modern Mobile Hub, Inline Sync Status, Search & Bottom Th
     fireEvent.click(screen.getByRole("button", { name: /^New$/i }));
     expect(onOpenCreate).toHaveBeenCalledTimes(1);
 
+    // Quick Start section must NOT exist
+    expect(screen.queryByText(/QUICK START/i)).toBeNull();
+    expect(screen.queryByRole("region", { name: /Quick Start/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Summarize my priorities/i })).toBeNull();
+
     // Search toggle & filtering
     fireEvent.click(screen.getByRole("button", { name: /^Search$/i }));
     const searchInput = screen.getByPlaceholderText(/Search bots/i);
     fireEvent.change(searchInput, { target: { value: "Build" } });
     expect(screen.queryByText("Assistant")).toBeNull();
     expect(screen.getByText("Builder")).toBeTruthy();
-
-    // Clear search -> Quick Start returns & prompt triggers onQuickPrompt
-    fireEvent.change(searchInput, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: /Close search/i }));
-
-    const quickStartBtn = screen.getByRole("button", { name: /Summarize my priorities/i });
-    fireEvent.click(quickStartBtn);
-    expect(onQuickPrompt).toHaveBeenCalledWith(
-      "assistant",
-      expect.stringMatching(/Summarize my priorities/i),
-    );
   });
 });
 
-describe("Increment D: Empty Chat Welcome Hero, Race-Free Prefill & Mobile Chat Status Strip", () => {
+describe("Increment D: Empty Chat Welcome Hero & Mobile Chat Status Strip", () => {
   beforeEach(() => {
     Element.prototype.scrollTo = vi.fn();
   });
 
-  it("opens chat and prefills MobileComposer without auto-sending when tapping a Quick-Start prompt on Mobile Home", () => {
-    const streamSpy = vi.fn();
-    const agents = makeMobileHubAgents();
-
-    render(
-      <GrokBotStoreProvider
-        activeAgentId="assistant"
-        content={makeMobileHubContent(agents)}
-        integrations={{ reply: { stream: streamSpy } }}
-      >
-        <GrokBotMobileApp />
-      </GrokBotStoreProvider>,
-    );
-
-    const quickStartBtn = screen.getByRole("button", {
-      name: /Summarize my priorities/i,
-    });
-    fireEvent.click(quickStartBtn);
-
-    // Should navigate to chat screen and prefill MobileComposer without calling stream
-    const root = document.querySelector("[data-grok-bot-mobile-app]");
-    expect(root?.getAttribute("data-mobile-screen")).toBe("chat");
-    const textbox = screen.getByRole("textbox");
-    expect(textbox.textContent).toContain("Summarize my priorities");
-    expect(streamSpy).not.toHaveBeenCalled();
-  });
-
-  it("renders centered welcome hero in empty MobileChat, prefills on starter chip click, and shows inline status strip", () => {
+  it("renders centered welcome hero in empty MobileChat without starter prompt chips, and shows inline status strip", () => {
     const streamSpy = vi.fn();
     const retrySpy = vi.fn();
     const agents = makeMobileHubAgents();
@@ -309,15 +274,11 @@ describe("Increment D: Empty Chat Welcome Hero, Race-Free Prefill & Mobile Chat 
     const hero = document.querySelector("[data-mobile-empty-hero]");
     expect(hero).toBeTruthy();
 
-    const starterChip = hero!.querySelector("button");
-    expect(starterChip).toBeTruthy();
-    const chipText = starterChip!.textContent?.trim() ?? "";
-    fireEvent.click(starterChip!);
-
-    const textbox = screen.getByRole("textbox");
-    expect(textbox.textContent).toContain(chipText);
-    expect(streamSpy).not.toHaveBeenCalled();
+    // Starter chips must NOT exist
+    expect(hero!.querySelector("button")).toBeNull();
+    expect(screen.queryByText(/Summarize/i)).toBeNull();
   });
 });
+
 
 

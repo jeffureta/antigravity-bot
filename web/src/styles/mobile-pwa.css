@@ -88,20 +88,4 @@ body,
   .baby-grok-bot-mobile-card {
     padding: 8px 12px;
   }
-
-  .baby-grok-bot-mobile-quickstart {
-    margin-top: 0;
-    padding-top: 10px;
-  }
-
-  .baby-grok-bot-mobile-quickstart > div {
-    padding: 10px 12px;
-  }
-
-  .baby-grok-bot-mobile-quickstart button {
-    min-height: 36px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-    font-size: 12px;
-  }
 }

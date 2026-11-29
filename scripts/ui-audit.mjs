@@ -574,24 +574,19 @@ async function main() {
         return r.width >= 44 && r.height >= 44;
       });
       const rawMarkdown = cards.some(c => /\\*\\*/.test(c.textContent ?? ''));
-      const quickRect = quickStart?.getBoundingClientRect();
-      const dockRect = dock?.getBoundingClientRect();
-      const balancedSpan = Boolean(quickRect && dockRect && quickRect.bottom <= dockRect.top + 4 && quickRect.bottom >= window.innerHeight * 0.58);
       return {
-        ok: !overflow && Boolean(hub) && cards.length >= 2 && Boolean(quickStart) && Boolean(dock) && minTouch && !rawMarkdown && balancedSpan,
+        ok: !overflow && Boolean(hub) && cards.length >= 2 && !quickStart && Boolean(dock) && minTouch && !rawMarkdown,
         overflow,
         cards: cards.length,
         minTouch,
         rawMarkdown,
-        balancedSpan,
-        quickBottom: quickRect ? Math.round(quickRect.bottom) : 0,
-        dockTop: dockRect ? Math.round(dockRect.top) : 0,
+        hasQuickStart: Boolean(quickStart),
         vh: window.innerHeight,
       };
     })()`);
 
     const homeOnyx = await checkMobileHome();
-    recordCheck("Mobile Home Hub Onyx (393x852 layout balance, clean previews, >=44px touch targets)", homeOnyx.ok, JSON.stringify(homeOnyx));
+    recordCheck("Mobile Home Hub Onyx (393x852 layout balance, clean previews, NO quick-start, >=44px touch targets)", homeOnyx.ok, JSON.stringify(homeOnyx));
     report.screenshots.push(await cdp.screenshot("mobile-home-onyx"));
 
     // Toggle theme via bottom dock button to verify Light mode on Mobile Home
@@ -629,22 +624,17 @@ async function main() {
     })()`);
     await new Promise((r) => setTimeout(r, 300));
 
-    await cdp.eval(`(() => {
-      const hero = document.querySelector('[data-mobile-empty-hero]');
-      const starter = hero?.querySelector('button');
-      starter?.click();
-    })()`);
-    await new Promise((r) => setTimeout(r, 150));
-
     const emptyChatCheck = await cdp.eval(`(() => {
       const hero = document.querySelector('[data-mobile-empty-hero]');
+      const starters = hero?.querySelectorAll('button') ?? [];
       const textbox = document.querySelector('.baby-grok-bot-mobile-chat-screen [role="textbox"]');
       return {
-        ok: Boolean(hero) && Boolean(textbox?.textContent?.trim()),
-        prefilled: textbox?.textContent ?? '',
+        ok: Boolean(hero) && starters.length === 0 && Boolean(textbox),
+        heroFound: Boolean(hero),
+        startersCount: starters.length,
       };
     })()`);
-    recordCheck("Mobile Empty Chat welcome hero & starter prefill (Builder)", emptyChatCheck.ok, JSON.stringify(emptyChatCheck));
+    recordCheck("Mobile Empty Chat welcome hero without starter prompt chips (Builder)", emptyChatCheck.ok, JSON.stringify(emptyChatCheck));
     report.screenshots.push(await cdp.screenshot("mobile-chat-empty-onyx"));
 
     // Back to list then open Assistant active chat
